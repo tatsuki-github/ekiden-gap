@@ -4,6 +4,7 @@ import { useState } from "react";
 import { PresetChips } from "@/components/measurement/PresetChips";
 import { calculateGap, formatGapInteger } from "@/lib/measurement/gap";
 import { isActivelyMeasuring } from "@/lib/measurement/presence";
+import { formatRelativeTimePast } from "@/lib/measurement/relativeTime";
 import { supabase } from "@/lib/supabase/client";
 import type {
   MeasurementRecord,
@@ -27,14 +28,6 @@ type MeasurementHistoryProps = {
   ) => void;
   onSessionDeleted: (sessionId: string) => void;
 };
-
-function relativeTime(iso: string | null): string {
-  if (!iso) return "";
-  const diffMs = Date.now() - new Date(iso).getTime();
-  const minutes = Math.max(0, Math.floor(diffMs / 60000));
-  if (minutes < 1) return "たった今";
-  return `${minutes}分前`;
-}
 
 export function MeasurementHistory({
   sessions,
@@ -303,7 +296,7 @@ export function MeasurementHistory({
                 >
                   {isMeasuring
                     ? `${records.length}チーム`
-                    : relativeTime(session.created_at)}
+                    : formatRelativeTimePast(session.created_at)}
                 </p>
               )}
             </div>
