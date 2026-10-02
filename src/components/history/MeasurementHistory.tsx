@@ -255,9 +255,7 @@ export function MeasurementHistory({
                       onClick={() => startEdit(session, observer)}
                       className="ml-2 text-sm font-normal text-zinc-500 underline"
                     >
-                      {session.comment?.trim()
-                        ? "コメントを編集"
-                        : "コメントを追加"}
+                      編集
                     </button>
                   )}
                 </p>
