@@ -269,19 +269,20 @@ export function MeasurementHistory({
                     {editError && (
                       <p className="text-sm text-red-600">{editError}</p>
                     )}
-                    <div className="flex flex-wrap gap-3">
+                    <div className="flex gap-2 pt-1">
                       <button
                         type="button"
                         disabled={saving}
                         onClick={() => void saveEdit(session)}
-                        className="text-sm font-medium underline"
+                        className="flex-1 rounded-lg bg-zinc-900 px-3 py-3 text-sm font-semibold text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
                       >
-                        {saving ? "保存中…" : "保存"}
+                        {saving ? "保存中…" : "変更を保存"}
                       </button>
                       <button
                         type="button"
+                        disabled={saving}
                         onClick={cancelEdit}
-                        className="text-sm text-zinc-500"
+                        className="flex-1 rounded-lg border border-zinc-400 px-3 py-3 text-sm font-medium text-zinc-700 dark:border-zinc-500 dark:text-zinc-200"
                       >
                         取消
                       </button>
@@ -308,7 +309,9 @@ export function MeasurementHistory({
                           onClick={() => startEdit(session, observer)}
                           className="ml-2 text-sm font-normal text-zinc-500 underline"
                         >
-                          計測を編集
+                          {session.comment?.trim()
+                            ? "計測を編集"
+                            : "コメントを追加"}
                         </button>
                       )}
                     </p>

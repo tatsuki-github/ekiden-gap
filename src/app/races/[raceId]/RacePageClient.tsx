@@ -65,7 +65,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   const [observerId, setObserverId] = useState<string | null>(null);
   const [observerName, setObserverName] = useState<string | null>(null);
   const [locationMemo, setLocationMemo] = useState("");
-  const [comment, setComment] = useState("");
   const [joined, setJoined] = useState(false);
   const [activeTab, setActiveTab] = useState<RaceTab>("measure");
   const [focusSessionId, setFocusSessionId] = useState<string | null>(null);
@@ -114,7 +113,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       });
 
       setLocationMemo("");
-      setComment("");
       applyJoinedObserver(created);
     },
     [raceId, applyJoinedObserver]
@@ -138,7 +136,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       ]);
       const memo = await latestLocationMemo(raceId, confirmed.id);
       setLocationMemo(memo);
-      setComment("");
       applyJoinedObserver(confirmed);
     },
     [raceId, applyJoinedObserver]
@@ -171,7 +168,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     raceId,
     observerId: observerId ?? "",
     locationMemo,
-    comment,
   });
 
   const handleLocationMemoChange = useCallback(
@@ -207,14 +203,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       handleLocationMemoChange(trimmed);
     },
     [raceId, locationPresets, handleLocationMemoChange]
-  );
-
-  const handleCommentChange = useCallback(
-    (value: string) => {
-      setComment(value);
-      void measurement.syncComment(value);
-    },
-    [measurement.syncComment]
   );
 
   useEffect(() => {
@@ -277,7 +265,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         ]);
         const memo = await latestLocationMemo(raceId, knownObserver.id);
         setLocationMemo(memo);
-        setComment("");
         applyJoinedObserver(knownObserver);
       } else if (profileName) {
         // Reuse the user's global name — no need to ask again for another race.
@@ -302,7 +289,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             );
           });
           setLocationMemo("");
-          setComment("");
           applyJoinedObserver(created);
         }
       }
@@ -438,14 +424,10 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           onLocationMemoChange={handleLocationMemoChange}
           onAddLocationPreset={handleAddLocationPreset}
           locationPresets={locationPresets}
-          comment={comment}
-          onCommentChange={handleCommentChange}
-          commentPresets={commentPresets}
           teams={teams}
           previousRecords={previousRecords}
           records={measurement.records}
           referenceTeamId={measurement.referenceTeamId}
-          isCompletedView={measurement.isCompletedView}
           onTapTeam={(teamId) => {
             void measurement.tapTeam(teamId);
           }}
@@ -454,20 +436,16 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             void measurement.undo();
           }}
           onComplete={() => {
-            setComment("");
-            void measurement.complete();
-          }}
-          onSubmitComment={async () => {
-            const submitted = await measurement.submitComment(comment);
-            if (submitted) {
-              realtime.upsertSessionLocally(
-                submitted.session,
-                submitted.records
-              );
-              setFocusSessionId(submitted.session.id);
-            }
-            setComment("");
-            setActiveTab("display");
+            void measurement.complete().then((completed) => {
+              if (completed) {
+                realtime.upsertSessionLocally(
+                  completed.session,
+                  completed.records
+                );
+                setFocusSessionId(completed.session.id);
+              }
+              setActiveTab("display");
+            });
           }}
           onRetrySync={(recordId) => {
             void measurement.retrySync(recordId);
@@ -497,11 +475,10 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
               realtime.updateSessionLocally(sessionId, patch);
 
               // Idle draft only: keep next measurement's location in sync with
-              // history edits. Leave alone while measuring or reviewing.
+              // history edits. Leave alone while actively measuring.
               const isIdle =
-                !measurement.isCompletedView &&
-                (!measurement.session ||
-                  measurement.session.status !== "measuring");
+                !measurement.session ||
+                measurement.session.status !== "measuring";
 
               if (!isIdle) return;
 
