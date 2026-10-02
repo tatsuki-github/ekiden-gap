@@ -17,6 +17,10 @@ type MeasurementHistoryProps = {
   teams: Team[];
   currentObserverId: string | null;
   onObserverRenamed: (observerId: string, name: string) => void;
+  onSessionUpdated: (
+    sessionId: string,
+    patch: { location_memo: string | null }
+  ) => void;
   onSessionDeleted: (sessionId: string) => void;
 };
 
@@ -35,14 +39,15 @@ export function MeasurementHistory({
   teams,
   currentObserverId,
   onObserverRenamed,
+  onSessionUpdated,
   onSessionDeleted,
 }: MeasurementHistoryProps) {
   const teamMap = Object.fromEntries(teams.map((t) => [t.id, t]));
-  const [editingObserverId, setEditingObserverId] = useState<string | null>(
-    null
-  );
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
+  const [editMemo, setEditMemo] = useState("");
   const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const displaySessions = sessions.filter((s) => {
@@ -52,23 +57,55 @@ export function MeasurementHistory({
 
   if (displaySessions.length === 0) return null;
 
-  const startRename = (observer: Observer) => {
-    setEditingObserverId(observer.id);
+  const startEdit = (session: MeasurementSession, observer: Observer) => {
+    setEditingSessionId(session.id);
     setEditName(observer.name);
+    setEditMemo(session.location_memo ?? "");
+    setEditError(null);
   };
 
-  const saveRename = async (observerId: string) => {
-    const trimmed = editName.trim();
-    if (!trimmed) return;
+  const cancelEdit = () => {
+    setEditingSessionId(null);
+    setEditError(null);
+  };
+
+  const saveEdit = async (session: MeasurementSession) => {
+    if (session.observer_id !== currentObserverId) return;
+
+    const trimmedName = editName.trim();
+    const trimmedMemo = editMemo.trim();
+    if (!trimmedName) {
+      setEditError("名前を入力してください");
+      return;
+    }
+
     setSaving(true);
-    const { error } = await supabase
-      .from("observers")
-      .update({ name: trimmed })
-      .eq("id", observerId);
+    setEditError(null);
+
+    const memoValue = trimmedMemo.length > 0 ? trimmedMemo : null;
+
+    const [observerRes, sessionRes] = await Promise.all([
+      supabase
+        .from("observers")
+        .update({ name: trimmedName })
+        .eq("id", session.observer_id),
+      supabase
+        .from("measurement_sessions")
+        .update({ location_memo: memoValue })
+        .eq("id", session.id)
+        .eq("observer_id", currentObserverId),
+    ]);
+
     setSaving(false);
-    if (error) return;
-    onObserverRenamed(observerId, trimmed);
-    setEditingObserverId(null);
+
+    if (observerRes.error || sessionRes.error) {
+      setEditError("保存に失敗しました");
+      return;
+    }
+
+    onObserverRenamed(session.observer_id, trimmedName);
+    onSessionUpdated(session.id, { location_memo: memoValue });
+    setEditingSessionId(null);
   };
 
   const deleteSession = async (session: MeasurementSession) => {
@@ -106,6 +143,7 @@ export function MeasurementHistory({
         const isOwn = session.observer_id === currentObserverId;
         const placeLabel =
           session.location_memo?.trim() || observer?.name || "不明";
+        const isEditing = editingSessionId === session.id;
 
         return (
           <div
@@ -114,30 +152,60 @@ export function MeasurementHistory({
           >
             <div className="flex items-baseline justify-between gap-2">
               <div className="min-w-0 flex-1">
-                {editingObserverId === observer?.id ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="text"
-                      value={editName}
-                      onChange={(e) => setEditName(e.target.value)}
-                      className="min-w-0 flex-1 rounded border border-zinc-300 bg-white px-2 py-1 text-base dark:border-zinc-600 dark:bg-zinc-900"
-                      autoFocus
-                    />
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => void saveRename(observer.id)}
-                      className="text-sm font-medium underline"
-                    >
-                      保存
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingObserverId(null)}
-                      className="text-sm text-zinc-500"
-                    >
-                      取消
-                    </button>
+                {isEditing && observer ? (
+                  <div className="space-y-3">
+                    <div className="space-y-1">
+                      <label
+                        className="block text-xs font-medium text-zinc-500"
+                        htmlFor={`edit-name-${session.id}`}
+                      >
+                        名前
+                      </label>
+                      <input
+                        id={`edit-name-${session.id}`}
+                        type="text"
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        className="w-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-base dark:border-zinc-600 dark:bg-zinc-900"
+                        autoFocus
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label
+                        className="block text-xs font-medium text-zinc-500"
+                        htmlFor={`edit-memo-${session.id}`}
+                      >
+                        地点
+                      </label>
+                      <input
+                        id={`edit-memo-${session.id}`}
+                        type="text"
+                        value={editMemo}
+                        onChange={(e) => setEditMemo(e.target.value)}
+                        className="w-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-base dark:border-zinc-600 dark:bg-zinc-900"
+                        placeholder="例: A地点 / D地点"
+                      />
+                    </div>
+                    {editError && (
+                      <p className="text-sm text-red-600">{editError}</p>
+                    )}
+                    <div className="flex flex-wrap gap-3">
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void saveEdit(session)}
+                        className="text-sm font-medium underline"
+                      >
+                        {saving ? "保存中…" : "保存"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cancelEdit}
+                        className="text-sm text-zinc-500"
+                      >
+                        取消
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <div>
@@ -150,19 +218,21 @@ export function MeasurementHistory({
                       {observer && isOwn && (
                         <button
                           type="button"
-                          onClick={() => startRename(observer)}
+                          onClick={() => startEdit(session, observer)}
                           className="ml-2 text-sm font-normal text-zinc-500 underline"
                         >
-                          名前を編集
+                          計測を編集
                         </button>
                       )}
                     </p>
                   </div>
                 )}
               </div>
-              <p className="shrink-0 text-sm text-zinc-500">
-                {relativeTime(session.completed_at)}
-              </p>
+              {!isEditing && (
+                <p className="shrink-0 text-sm text-zinc-500">
+                  {relativeTime(session.completed_at)}
+                </p>
+              )}
             </div>
 
             <ul className="space-y-1">
@@ -187,7 +257,7 @@ export function MeasurementHistory({
               })}
             </ul>
 
-            {isOwn && (
+            {isOwn && !isEditing && (
               <button
                 type="button"
                 disabled={deletingId === session.id}

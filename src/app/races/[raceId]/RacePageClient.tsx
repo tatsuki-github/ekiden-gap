@@ -38,7 +38,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   const realtime = useRaceRealtime(raceId);
 
   const handleJoin = useCallback(
-    async (name: string, memo: string) => {
+    async (name: string) => {
       const id = crypto.randomUUID();
       const { error } = await supabase.from("observers").insert({
         id,
@@ -51,10 +51,10 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       const keys = storageKeys(raceId);
       localStorage.setItem(keys.id, id);
       localStorage.setItem(keys.name, name);
-      localStorage.setItem(keys.memo, memo);
+      localStorage.setItem(keys.memo, "");
       setObserverId(id);
       setObserverName(name);
-      setLocationMemo(memo);
+      setLocationMemo("");
       setJoined(true);
     },
     [raceId]
@@ -207,6 +207,9 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             setObserverName(name);
             localStorage.setItem(storageKeys(raceId).name, name);
           }
+        }}
+        onSessionUpdated={(sessionId, patch) => {
+          realtime.updateSessionLocally(sessionId, patch);
         }}
         onSessionDeleted={(sessionId) => {
           realtime.removeSessionLocally(sessionId);

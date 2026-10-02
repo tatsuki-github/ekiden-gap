@@ -159,7 +159,7 @@ export function MeasurementPanel({
         選手が通過したらタップ
       </p>
 
-      <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2">
         {orderedTeams.map((team) => (
           <TeamButton
             key={team.id}

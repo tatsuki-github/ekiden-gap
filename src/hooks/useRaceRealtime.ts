@@ -13,6 +13,10 @@ type UseRaceRealtime = {
   recordsBySession: Record<string, MeasurementRecord[]>;
   observersById: Record<string, Observer>;
   renameObserverLocally: (observerId: string, name: string) => void;
+  updateSessionLocally: (
+    sessionId: string,
+    patch: Partial<Pick<MeasurementSession, "location_memo">>
+  ) => void;
   removeSessionLocally: (sessionId: string) => void;
 };
 
@@ -129,6 +133,20 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
     []
   );
 
+  const updateSessionLocally = useCallback(
+    (
+      sessionId: string,
+      patch: Partial<Pick<MeasurementSession, "location_memo">>
+    ) => {
+      setCompletedSessions((prev) =>
+        prev.map((session) =>
+          session.id === sessionId ? { ...session, ...patch } : session
+        )
+      );
+    },
+    []
+  );
+
   const removeSessionLocally = useCallback((sessionId: string) => {
     setCompletedSessions((prev) => prev.filter((s) => s.id !== sessionId));
     setRecordsBySession((prev) => {
@@ -143,6 +161,7 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
     recordsBySession,
     observersById,
     renameObserverLocally,
+    updateSessionLocally,
     removeSessionLocally,
   };
 }
