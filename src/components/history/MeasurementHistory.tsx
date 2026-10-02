@@ -72,9 +72,7 @@ export function MeasurementHistory({
   const editingObserver = editingSession
     ? observersById[editingSession.observer_id] ?? null
     : null;
-  const editTitle = editingSession?.comment?.trim()
-    ? "計測を編集"
-    : "コメントを追加";
+  const editTitle = "編集";
 
   useEffect(() => {
     if (!focusSessionId) return;
