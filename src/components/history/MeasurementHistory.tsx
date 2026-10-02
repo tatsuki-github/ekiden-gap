@@ -319,7 +319,7 @@ export function MeasurementHistory({
                 onClick={() => requestDeleteSession(session)}
                 className="text-sm text-red-600 underline disabled:opacity-50"
               >
-                {deletingId === session.id ? "削除中…" : "この計測を削除"}
+                {deletingId === session.id ? "削除中…" : "削除"}
               </button>
             )}
           </div>
