@@ -3,6 +3,7 @@ name: Deploy to Cloudflare Workers
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: deploy-production
@@ -37,8 +38,24 @@ jobs:
             "$NEXT_PUBLIC_SUPABASE_ANON_KEY" > .env.local
           cp .env.local .dev.vars
 
-      - name: Build and deploy
-        run: npm run deploy
+      - name: Verify Cloudflare token secret
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: 7f6044d41f54f87fffabfbb1e4c16dfe
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Repository secret CLOUDFLARE_API_TOKEN is empty or missing."
+            echo "Add it under Settings → Secrets and variables → Actions → Repository secrets"
+            echo "(not Environment secrets). Name must be exactly CLOUDFLARE_API_TOKEN."
+            exit 1
+          fi
+          echo "CLOUDFLARE_API_TOKEN is set (length=${#CLOUDFLARE_API_TOKEN})"
+
+      - name: Build OpenNext worker
+        run: npx opennextjs-cloudflare build
+
+      - name: Deploy with Wrangler
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: 7f6044d41f54f87fffabfbb1e4c16dfe
+          command: deploy
