@@ -412,6 +412,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           previousRecords={previousRecords}
           records={measurement.records}
           referenceTeamId={measurement.referenceTeamId}
+          isCompletedView={measurement.isCompletedView}
           onTapTeam={(teamId) => {
             void measurement.tapTeam(teamId);
           }}
@@ -420,10 +421,12 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             void measurement.undo();
           }}
           onComplete={() => {
-            void measurement.complete().then(() => {
-              setComment("");
-              setActiveTab("display");
-            });
+            void measurement.complete();
+          }}
+          onSubmitComment={async () => {
+            await measurement.submitComment(comment);
+            setComment("");
+            setActiveTab("display");
           }}
           onRetrySync={(recordId) => {
             void measurement.retrySync(recordId);
@@ -451,10 +454,11 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
               realtime.updateSessionLocally(sessionId, patch);
 
               // Idle draft only: keep next measurement's location in sync with
-              // history edits. Leave the draft alone while actively measuring.
+              // history edits. Leave alone while measuring or reviewing.
               const isIdle =
-                !measurement.session ||
-                measurement.session.status !== "measuring";
+                !measurement.isCompletedView &&
+                (!measurement.session ||
+                  measurement.session.status !== "measuring");
 
               if (!isIdle) return;
 

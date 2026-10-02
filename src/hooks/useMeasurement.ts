@@ -18,7 +18,10 @@ type UseMeasurement = {
   tapTeam: (teamId: string) => Promise<void>;
   undo: () => Promise<void>;
   setReferenceTeam: (teamId: string) => void;
+  /** End tapping and open the post-measure comment review. */
   complete: () => Promise<void>;
+  /** Save the final comment and clear local measurement state. */
+  submitComment: (comment: string) => Promise<void>;
   startNew: () => Promise<void>;
   retrySync: (recordId: string) => Promise<void>;
   syncComment: (comment: string) => Promise<void>;
@@ -140,9 +143,26 @@ export function useMeasurement({
     }
   }, []);
 
+  const clearLocalMeasurement = useCallback(() => {
+    sessionRef.current = null;
+    recordsRef.current = [];
+    tappedTeamIdsRef.current = new Set();
+    setSession(null);
+    setRecords([]);
+    setReferenceTeamId(null);
+    setIsCompletedView(false);
+  }, []);
+
   const leaveMeasuringSession = useCallback(() => {
     const current = sessionRef.current;
-    if (!current || isCompletedViewRef.current) return;
+    if (!current) return;
+
+    // Review screen already completed the session; just drop local state.
+    if (isCompletedViewRef.current || current.status === "completed") {
+      clearLocalMeasurement();
+      return;
+    }
+
     if (current.status !== "measuring") return;
 
     const hasRecords = recordsRef.current.length > 0;
@@ -168,6 +188,7 @@ export function useMeasurement({
     }
 
     const completedAt = new Date().toISOString();
+    const trimmedComment = commentRef.current.trim();
     void fetch(
       `${supabaseUrl}/rest/v1/measurement_sessions?id=eq.${current.id}&status=eq.measuring`,
       {
@@ -177,20 +198,15 @@ export function useMeasurement({
           status: "completed",
           completed_at: completedAt,
           last_seen_at: completedAt,
+          comment: trimmedComment.length > 0 ? trimmedComment : null,
         }),
         keepalive: true,
       }
     );
     // Complete in the background and clear local state so returning to the
-    // page shows a fresh measurement screen (no dedicated completed view).
-    sessionRef.current = null;
-    recordsRef.current = [];
-    tappedTeamIdsRef.current = new Set();
-    setSession(null);
-    setRecords([]);
-    setReferenceTeamId(null);
-    setIsCompletedView(false);
-  }, []);
+    // page shows a fresh measurement screen.
+    clearLocalMeasurement();
+  }, [clearLocalMeasurement]);
 
   useEffect(() => {
     if (!session || isCompletedView || session.status !== "measuring") {
@@ -356,18 +372,10 @@ export function useMeasurement({
     setReferenceTeamId(teamId);
   }, []);
 
-  const resetLocalMeasurement = useCallback(() => {
-    sessionRef.current = null;
-    recordsRef.current = [];
-    tappedTeamIdsRef.current = new Set();
-    setSession(null);
-    setRecords([]);
-    setReferenceTeamId(null);
-    setIsCompletedView(false);
-  }, []);
-
   const complete = useCallback(async () => {
-    if (!session) return;
+    const current = sessionRef.current;
+    if (!current || isCompletedViewRef.current) return;
+    if (recordsRef.current.length === 0) return;
 
     const completedAt = new Date().toISOString();
     const { error } = await supabase
@@ -377,19 +385,49 @@ export function useMeasurement({
         completed_at: completedAt,
         last_seen_at: completedAt,
       })
-      .eq("id", session.id);
+      .eq("id", current.id)
+      .eq("status", "measuring");
 
     if (error) {
       throw error;
     }
 
-    // Return immediately to a fresh measurement screen.
-    resetLocalMeasurement();
-  }, [session, resetLocalMeasurement]);
+    const next: MeasurementSession = {
+      ...current,
+      status: "completed",
+      completed_at: completedAt,
+      last_seen_at: completedAt,
+    };
+    sessionRef.current = next;
+    setSession(next);
+    setIsCompletedView(true);
+  }, []);
+
+  const submitComment = useCallback(
+    async (value: string) => {
+      const current = sessionRef.current;
+      if (!current) return;
+
+      const trimmed = value.trim();
+      const commentValue = trimmed.length > 0 ? trimmed : null;
+      const { error } = await supabase
+        .from("measurement_sessions")
+        .update({ comment: commentValue })
+        .eq("id", current.id);
+
+      if (error) {
+        throw error;
+      }
+
+      commentRef.current = value;
+      clearLocalMeasurement();
+    },
+    [clearLocalMeasurement]
+  );
 
   const startNew = useCallback(async () => {
-    resetLocalMeasurement();
-  }, [resetLocalMeasurement]);
+    clearLocalMeasurement();
+  }, [clearLocalMeasurement]);
 
   // Reopen / first load: finish any leftover measuring session and start fresh.
   useEffect(() => {
@@ -400,7 +438,7 @@ export function useMeasurement({
     const resetForOpen = async () => {
       await closeObserverMeasuringSessions(raceId, observerId);
       if (cancelled) return;
-      resetLocalMeasurement();
+      clearLocalMeasurement();
     };
 
     void resetForOpen();
@@ -416,7 +454,7 @@ export function useMeasurement({
       cancelled = true;
       window.removeEventListener("pageshow", onPageShow);
     };
-  }, [raceId, observerId, resetLocalMeasurement]);
+  }, [raceId, observerId, clearLocalMeasurement]);
 
   const retrySync = useCallback(
     async (recordId: string) => {
@@ -455,6 +493,7 @@ export function useMeasurement({
     undo,
     setReferenceTeam,
     complete,
+    submitComment,
     startNew,
     retrySync,
     syncComment,
