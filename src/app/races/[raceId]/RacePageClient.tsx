@@ -182,6 +182,33 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     [measurement.syncLocationMemo]
   );
 
+  const handleAddLocationPreset = useCallback(
+    async (label: string) => {
+      const trimmed = label.trim();
+      if (!trimmed) return;
+
+      if (locationPresets.includes(trimmed)) {
+        handleLocationMemoChange(trimmed);
+        return;
+      }
+
+      const { error } = await supabase.from("race_presets").insert({
+        race_id: raceId,
+        kind: "location",
+        label: trimmed,
+        display_order: locationPresets.length,
+      });
+
+      if (error) throw error;
+
+      setLocationPresets((prev) =>
+        prev.includes(trimmed) ? prev : [...prev, trimmed]
+      );
+      handleLocationMemoChange(trimmed);
+    },
+    [raceId, locationPresets, handleLocationMemoChange]
+  );
+
   const handleCommentChange = useCallback(
     (value: string) => {
       setComment(value);
@@ -409,6 +436,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           categoryLabel={categoryLabel}
           locationMemo={locationMemo}
           onLocationMemoChange={handleLocationMemoChange}
+          onAddLocationPreset={handleAddLocationPreset}
           locationPresets={locationPresets}
           comment={comment}
           onCommentChange={handleCommentChange}
@@ -426,6 +454,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             void measurement.undo();
           }}
           onComplete={() => {
+            setComment("");
             void measurement.complete();
           }}
           onSubmitComment={async () => {

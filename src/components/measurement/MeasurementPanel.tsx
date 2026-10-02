@@ -8,6 +8,7 @@ import type {
   MeasurementRecord,
   Team,
 } from "@/types/database";
+import { LocationSelect } from "./LocationSelect";
 import { PresetChips } from "./PresetChips";
 import { TeamButton } from "./TeamButton";
 import { UndoButton } from "./UndoButton";
@@ -17,6 +18,7 @@ type MeasurementPanelProps = {
   categoryLabel: string;
   locationMemo: string;
   onLocationMemoChange: (value: string) => void;
+  onAddLocationPreset: (label: string) => void | Promise<void>;
   locationPresets: string[];
   comment: string;
   onCommentChange: (value: string) => void;
@@ -97,6 +99,7 @@ export function MeasurementPanel({
   categoryLabel,
   locationMemo,
   onLocationMemoChange,
+  onAddLocationPreset,
   locationPresets,
   comment,
   onCommentChange,
@@ -169,48 +172,15 @@ export function MeasurementPanel({
       </header>
 
       {isPrep && (
-        <>
-          <div className="space-y-2">
-            <label className="block text-sm font-medium" htmlFor="memo-input">
-              地点
-            </label>
-            <PresetChips
-              options={locationPresets}
-              value={locationMemo}
-              onSelect={onLocationMemoChange}
-              emptyHint="大会編集で地点を登録すると、ここから選べます"
-            />
-            <input
-              id="memo-input"
-              type="text"
-              value={locationMemo}
-              onChange={(e) => onLocationMemoChange(e.target.value)}
-              className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
-              placeholder="例: A地点 / D地点"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <label className="block text-sm font-medium" htmlFor="comment-input">
-              コメント
-              <span className="ml-1 font-normal text-zinc-500">（任意）</span>
-            </label>
-            <PresetChips
-              options={commentPresets}
-              value={comment}
-              onSelect={onCommentChange}
-              emptyHint="大会編集でコメントを登録すると、ここから選べます"
-            />
-            <textarea
-              id="comment-input"
-              value={comment}
-              onChange={(e) => onCommentChange(e.target.value)}
-              rows={2}
-              className="w-full resize-y rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
-              placeholder="例: 向かい風強め / 集団が団子"
-            />
-          </div>
-        </>
+        <div className="space-y-2">
+          <p className="block text-sm font-medium">地点</p>
+          <LocationSelect
+            options={locationPresets}
+            value={locationMemo}
+            onSelect={onLocationMemoChange}
+            onAddOption={onAddLocationPreset}
+          />
+        </div>
       )}
 
       {isCompletedView && (
