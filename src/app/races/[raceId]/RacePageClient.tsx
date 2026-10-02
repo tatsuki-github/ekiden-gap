@@ -372,56 +372,58 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     : realtime.recordsBySession;
 
   return (
-    <div className="mx-auto w-full max-w-md px-4 py-6 pb-16">
-      <div className="mb-4 flex items-center gap-3">
-        <HomeLink className="inline-flex shrink-0 items-center py-1 text-sm font-medium text-zinc-700 dark:text-zinc-200" />
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-base font-bold leading-tight">
-            {race.name}
-          </h1>
-          <p className="text-xs text-zinc-500">{categoryLabel}</p>
+    <div className="mx-auto w-full max-w-md px-4 pb-16">
+      <div className="sticky top-0 z-40 -mx-4 mb-5 border-b border-zinc-200 bg-white/95 px-4 pt-6 pb-3 backdrop-blur dark:border-zinc-700 dark:bg-zinc-950/95">
+        <div className="mb-3 flex items-center gap-3">
+          <HomeLink className="inline-flex shrink-0 items-center py-1 text-sm font-medium text-zinc-700 dark:text-zinc-200" />
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-base font-bold leading-tight">
+              {race.name}
+            </h1>
+            <p className="text-xs text-zinc-500">{categoryLabel}</p>
+          </div>
+          {activeTab === "display" && (
+            <Link
+              href={`/races/${raceId}/edit`}
+              className="inline-flex shrink-0 items-center py-1 text-xs font-medium text-zinc-500 underline-offset-2 hover:text-zinc-700 hover:underline dark:text-zinc-400 dark:hover:text-zinc-200"
+            >
+              大会を編集
+            </Link>
+          )}
         </div>
-        {activeTab === "display" && (
-          <Link
-            href={`/races/${raceId}/edit`}
-            className="inline-flex shrink-0 items-center py-1 text-xs font-medium text-zinc-500 underline-offset-2 hover:text-zinc-700 hover:underline dark:text-zinc-400 dark:hover:text-zinc-200"
-          >
-            大会を編集
-          </Link>
-        )}
-      </div>
 
-      <div
-        role="tablist"
-        aria-label="計測と表示"
-        className="mb-5 grid grid-cols-2 gap-1 rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-zinc-700 dark:bg-zinc-900"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "measure"}
-          onClick={() => setActiveTab("measure")}
-          className={
-            activeTab === "measure"
-              ? "rounded-lg bg-white px-3 py-2.5 text-sm font-semibold text-zinc-900 shadow-sm dark:bg-zinc-800 dark:text-zinc-50"
-              : "rounded-lg px-3 py-2.5 text-sm font-medium text-zinc-600 dark:text-zinc-400"
-          }
+        <div
+          role="tablist"
+          aria-label="計測と表示"
+          className="grid grid-cols-2 gap-1 rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-zinc-700 dark:bg-zinc-900"
         >
-          計測
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "display"}
-          onClick={() => setActiveTab("display")}
-          className={
-            activeTab === "display"
-              ? "rounded-lg bg-white px-3 py-2.5 text-sm font-semibold text-zinc-900 shadow-sm dark:bg-zinc-800 dark:text-zinc-50"
-              : "rounded-lg px-3 py-2.5 text-sm font-medium text-zinc-600 dark:text-zinc-400"
-          }
-        >
-          表示
-        </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "measure"}
+            onClick={() => setActiveTab("measure")}
+            className={
+              activeTab === "measure"
+                ? "rounded-lg bg-white px-3 py-2.5 text-sm font-semibold text-zinc-900 shadow-sm dark:bg-zinc-800 dark:text-zinc-50"
+                : "rounded-lg px-3 py-2.5 text-sm font-medium text-zinc-600 dark:text-zinc-400"
+            }
+          >
+            計測
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "display"}
+            onClick={() => setActiveTab("display")}
+            className={
+              activeTab === "display"
+                ? "rounded-lg bg-white px-3 py-2.5 text-sm font-semibold text-zinc-900 shadow-sm dark:bg-zinc-800 dark:text-zinc-50"
+                : "rounded-lg px-3 py-2.5 text-sm font-medium text-zinc-600 dark:text-zinc-400"
+            }
+          >
+            表示
+          </button>
+        </div>
       </div>
 
       {activeTab === "measure" ? (
