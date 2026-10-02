@@ -12,39 +12,63 @@ type HelpStep = {
 const STEPS: HelpStep[] = [
   {
     title: "1. 大会を選ぶ",
-    body: "ホーム画面の一覧から、参加する大会の「参加する」を押します。新しい大会を作る場合は右上の「新規作成」から進めます。",
+    body: "ホーム画面の一覧から、参加する大会の「参加する」を押します。右上の「？」からも、いつでもこの使い方を開けます。",
     imageSrc: "/help/01-races.png",
     imageAlt: "大会一覧の画面",
   },
   {
-    title: "2. 名前を入れて参加",
-    body: "計測者名を入力して「参加する」を押します。名前を決めなくてよいときは「匿名で参加」でも大丈夫です。あとから名前は変えられます。",
+    title: "2. 新しい大会を作る",
+    body: "右上の「新規作成」から大会名とカテゴリー（男子／女子）、参加チームを入力して「大会を作成」を押します。チームはあとから増やせます。",
+    imageSrc: "/help/07-create-race.png",
+    imageAlt: "大会作成画面",
+  },
+  {
+    title: "3. 名前を入れて参加",
+    body: "計測者名を入力して「参加する」を押します。名前を決めなくてよいときは「匿名で参加」でも大丈夫です。一度入れた名前は、他の大会でも自動で使われます。",
     imageSrc: "/help/02-join.png",
     imageAlt: "参加情報の入力画面",
   },
   {
-    title: "3. 地点を選ぶ",
-    body: "計測タブで、いま見ている場所（A地点・ゴールなど）を先に選びます。地点を選ばないとチームをタップできません。",
+    title: "4. 地点を選ぶ",
+    body: "「計測」タブで、いま見ている場所（A・ゴールなど）を先に選びます。地点を選ばないとチームをタップできません。「＋」から新しい地点も追加できます。",
     imageSrc: "/help/03-location.png",
     imageAlt: "地点選択画面",
   },
   {
-    title: "4. 通過したらチームをタップ",
-    body: "選手が目の前を通過したら、そのチームのボタンをすぐタップします。最初にタップしたチームが基準（0秒）になります。",
+    title: "5. 通過したらチームをタップ",
+    body: "選手が目の前を通過したら、そのチームのボタンをすぐタップします。最初にタップしたチームが基準（0秒）になり、以降は秒差が表示されます。",
     imageSrc: "/help/04-ready.png",
     imageAlt: "チームタップ前の計測画面",
   },
   {
-    title: "5. 続けて計測して終了",
-    body: "次に通過したチームも同じようにタップします。取り消しや計測終了は画面上部のボタンから。終わったら「計測終了」を押します。",
+    title: "6. 続けて計測して終了",
+    body: "次に通過したチームも同じようにタップします。間違えたら「取り消し」で直前のタップを戻せます。終わったら「計測終了」を押します。",
     imageSrc: "/help/05-measuring.png",
     imageAlt: "計測中の画面",
   },
   {
-    title: "6. 表示タブでみんなの結果を見る",
+    title: "7. 表示タブでみんなの結果を見る",
     body: "「表示」タブでは、各地点のタイム差が一覧で見られます。自分や他の人の計測もリアルタイムで更新されます。",
     imageSrc: "/help/06-display.png",
     imageAlt: "表示タブの計測一覧",
+  },
+  {
+    title: "8. 計測を編集する",
+    body: "表示タブで、自分の計測の「編集」を押すと、名前・地点・コメントを直せます。定型コメント（向かい風強めなど）をタップして入れることもできます。終わったら「変更を保存」を押します。",
+    imageSrc: "/help/08-edit-session.png",
+    imageAlt: "計測の編集画面",
+  },
+  {
+    title: "9. 計測を削除する／名前を変える",
+    body: "自分の計測は「削除」で消せます（確認が出ます）。画面下の「計測者」横の「編集」や「名前を設定」から、この端末の名前をいつでも変えられます。名前はどの大会でも共通です。",
+    imageSrc: "/help/09-rename.png",
+    imageAlt: "計測の削除と名前変更",
+  },
+  {
+    title: "10. 大会を編集する",
+    body: "ホーム画面の各大会にある「編集」から、大会名、カテゴリー、チーム（並び順・色）、計測地点、定型コメントを変更できます。「変更を保存」で反映されます。",
+    imageSrc: "/help/10-edit-race.png",
+    imageAlt: "大会の編集画面",
   },
 ];
 
@@ -111,7 +135,7 @@ export function HelpGuideDialog({ open, onClose }: HelpGuideDialogProps) {
 
         <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 py-4">
           <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
-            コース脇で選手が通過した瞬間にチーム名をタップするだけで、先頭との秒差が記録されます。難しい設定は不要です。
+            コース脇で選手が通過した瞬間にチーム名をタップするだけで、先頭との秒差が記録されます。難しい設定は不要です。下の手順を上から順に見てください。
           </p>
 
           {STEPS.map((step) => (
@@ -131,14 +155,23 @@ export function HelpGuideDialog({ open, onClose }: HelpGuideDialogProps) {
             </section>
           ))}
 
-          <section className="space-y-1 rounded-xl bg-zinc-50 p-3 text-sm text-zinc-600 dark:bg-zinc-800/60 dark:text-zinc-300">
+          <section className="space-y-2 rounded-xl bg-zinc-50 p-3 text-sm text-zinc-600 dark:bg-zinc-800/60 dark:text-zinc-300">
             <p className="font-semibold text-zinc-800 dark:text-zinc-100">
-              ちょっとしたヒント
+              そのほかの機能
             </p>
-            <ul className="list-disc space-y-1 pl-5">
-              <li>間違えたら「取り消し」で直前のタップを戻せます</li>
-              <li>名前は画面下の「編集」や「名前を設定」からいつでも変えられます</li>
-              <li>表示タブでは、自分の計測のコメントや地点もあとから直せます</li>
+            <ul className="list-disc space-y-1.5 pl-5">
+              <li>
+                地点の「＋」や大会編集から、計測地点・定型コメントを追加できます
+              </li>
+              <li>
+                チームにはユニフォームのメイン色・アクセント色を設定できます（大会編集）
+              </li>
+              <li>
+                管理者（土山竜輝）は、他人の計測の削除や、スパム端末の「利用停止」、大会の削除ができます
+              </li>
+              <li>
+                利用停止された端末では、参加・計測ができなくなります
+              </li>
             </ul>
           </section>
         </div>
