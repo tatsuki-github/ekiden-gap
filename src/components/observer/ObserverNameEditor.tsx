@@ -5,14 +5,12 @@ import { supabase } from "@/lib/supabase/client";
 
 type ObserverNameEditorProps = {
   observerId: string;
-  raceId: string;
   name: string;
   onRenamed: (name: string) => void;
 };
 
 export function ObserverNameEditor({
   observerId,
-  raceId,
   name,
   onRenamed,
 }: ObserverNameEditorProps) {
@@ -54,7 +52,6 @@ export function ObserverNameEditor({
       return;
     }
 
-    localStorage.setItem(`ekiden:${raceId}:observerName`, trimmed);
     onRenamed(trimmed);
     setEditing(false);
   };

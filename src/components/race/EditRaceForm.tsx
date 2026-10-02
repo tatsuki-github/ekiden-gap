@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { HomeLink } from "@/components/HomeLink";
-import { updateRememberedRace } from "@/lib/races/recent";
 import { TEAM_COLOR_OPTIONS, teamCardBackgroundStyle } from "@/lib/teams/colors";
 import { supabase } from "@/lib/supabase/client";
 import type { Race, RaceCategory, Team } from "@/types/database";
@@ -31,6 +30,7 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
     { key: crypto.randomUUID(), id: null, name: "", color: null, accentColor: null },
   ]);
   const [submitting, setSubmitting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -229,13 +229,35 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
       }
     }
 
-    updateRememberedRace({
-      id: raceId,
-      name: trimmedName,
-      category,
-    });
-
     router.push(`/races/${raceId}`);
+    router.refresh();
+  };
+
+  const handleDeleteRace = async () => {
+    const raceLabel = name.trim() || "この大会";
+    if (
+      !window.confirm(
+        `「${raceLabel}」を削除しますか？\nチーム・計測記録・参加者もすべて削除され、元に戻せません。`
+      )
+    ) {
+      return;
+    }
+
+    setDeleting(true);
+    setError(null);
+
+    const { error: deleteError } = await supabase
+      .from("races")
+      .delete()
+      .eq("id", raceId);
+
+    if (deleteError) {
+      setError("大会の削除に失敗しました");
+      setDeleting(false);
+      return;
+    }
+
+    router.push("/");
     router.refresh();
   };
 
@@ -439,11 +461,25 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
 
       <button
         type="submit"
-        disabled={submitting}
+        disabled={submitting || deleting}
         className="w-full rounded-lg bg-zinc-900 px-4 py-4 text-lg font-semibold text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
       >
         {submitting ? "保存中…" : "変更を保存"}
       </button>
+
+      <div className="space-y-2 border-t border-zinc-200 pt-6 dark:border-zinc-700">
+        <p className="text-sm text-zinc-500">
+          大会を削除すると、チーム・計測記録・参加者もすべて消えます。
+        </p>
+        <button
+          type="button"
+          disabled={submitting || deleting}
+          onClick={() => void handleDeleteRace()}
+          className="w-full rounded-lg border border-red-300 px-4 py-4 text-lg font-semibold text-red-700 disabled:opacity-50 dark:border-red-800 dark:text-red-400"
+        >
+          {deleting ? "削除中…" : "この大会を削除"}
+        </button>
+      </div>
     </form>
   );
 }

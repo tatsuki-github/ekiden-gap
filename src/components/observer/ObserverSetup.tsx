@@ -68,8 +68,7 @@ export function ObserverSetup({
         <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
           「{nameConflict.name}」はすでに登録されています。
           <br />
-          既存の参加者として続けると、この端末の計測者情報はその人に切り替わります。
-          別人の場合は新規として参加してください。
+          既存の参加者として続けるか、別人として新規参加してください。
         </p>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <button
