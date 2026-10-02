@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { HomeLink } from "@/components/HomeLink";
+import {
+  HelpButton,
+  HelpGuideDialog,
+} from "@/components/help/HelpGuideDialog";
 import { MeasurementHistory } from "@/components/history/MeasurementHistory";
 import { MeasurementPanel } from "@/components/measurement/MeasurementPanel";
 import { ObserverNameEditor } from "@/components/observer/ObserverNameEditor";
@@ -70,6 +74,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   const [locationMemo, setLocationMemo] = useState("");
   const [joined, setJoined] = useState(false);
   const [accessBlocked, setAccessBlocked] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<RaceTab>("measure");
   const [focusSessionId, setFocusSessionId] = useState<string | null>(null);
 
@@ -380,11 +385,18 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   if (!joined) {
     return (
       <div className="mx-auto w-full max-w-md px-4 pt-6">
-        <HomeLink />
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <HomeLink />
+          <HelpButton onClick={() => setHelpOpen(true)} />
+        </div>
         <ObserverSetup
           existingObservers={observers}
           onJoinNew={handleJoinNew}
           onJoinExisting={handleJoinExisting}
+        />
+        <HelpGuideDialog
+          open={helpOpen}
+          onClose={() => setHelpOpen(false)}
         />
       </div>
     );
@@ -433,6 +445,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             </h1>
             <p className="text-xs text-zinc-500">{categoryLabel}</p>
           </div>
+          <HelpButton onClick={() => setHelpOpen(true)} />
         </div>
 
         <div
@@ -542,6 +555,11 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           />
         </div>
       )}
+
+      <HelpGuideDialog
+        open={helpOpen}
+        onClose={() => setHelpOpen(false)}
+      />
     </div>
   );
 }

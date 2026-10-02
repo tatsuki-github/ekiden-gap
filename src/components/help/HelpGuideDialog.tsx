@@ -1,0 +1,171 @@
+"use client";
+
+import { useEffect, useId, useRef } from "react";
+
+type HelpStep = {
+  title: string;
+  body: string;
+  imageSrc: string;
+  imageAlt: string;
+};
+
+const STEPS: HelpStep[] = [
+  {
+    title: "1. 名前を入れて参加",
+    body: "計測者名を入力して「参加する」を押します。名前を決めなくてよいときは「匿名で参加」でも大丈夫です。あとから名前は変えられます。",
+    imageSrc: "/help/01-join.png",
+    imageAlt: "参加情報の入力画面",
+  },
+  {
+    title: "2. 地点を選ぶ",
+    body: "計測タブで、いま見ている場所（A地点・ゴールなど）を先に選びます。地点を選ばないとチームをタップできません。",
+    imageSrc: "/help/02-location.png",
+    imageAlt: "地点選択画面",
+  },
+  {
+    title: "3. 通過したらチームをタップ",
+    body: "選手が目の前を通過したら、そのチームのボタンをすぐタップします。最初にタップしたチームが基準（0秒）になります。",
+    imageSrc: "/help/03-ready.png",
+    imageAlt: "チームタップ前の計測画面",
+  },
+  {
+    title: "4. 続けて計測して終了",
+    body: "次に通過したチームも同じようにタップします。取り消しや計測終了は画面上部のボタンから。終わったら「計測終了」を押します。",
+    imageSrc: "/help/04-measuring.png",
+    imageAlt: "計測中の画面",
+  },
+  {
+    title: "5. 表示タブでみんなの結果を見る",
+    body: "「表示」タブでは、各地点のタイム差が一覧で見られます。自分や他の人の計測もリアルタイムで更新されます。",
+    imageSrc: "/help/05-display.png",
+    imageAlt: "表示タブの計測一覧",
+  },
+];
+
+type HelpGuideDialogProps = {
+  open: boolean;
+  onClose: () => void;
+};
+
+export function HelpGuideDialog({ open, onClose }: HelpGuideDialogProps) {
+  const titleId = useId();
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    closeRef.current?.focus();
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-3 sm:items-center sm:p-4"
+      role="presentation"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl dark:bg-zinc-900"
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-700">
+          <div className="min-w-0">
+            <h2 id={titleId} className="text-lg font-bold">
+              使い方
+            </h2>
+            <p className="text-xs text-zinc-500">
+              駅伝の通過タイム差を、みんなで共有するアプリです
+            </p>
+          </div>
+          <button
+            ref={closeRef}
+            type="button"
+            onClick={onClose}
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-zinc-300 text-lg leading-none text-zinc-700 dark:border-zinc-600 dark:text-zinc-200"
+            aria-label="閉じる"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="space-y-6 overflow-y-auto px-4 py-4">
+          <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
+            コース脇で選手が通過した瞬間にチーム名をタップするだけで、先頭との秒差が記録されます。難しい設定は不要です。
+          </p>
+
+          {STEPS.map((step) => (
+            <section key={step.title} className="space-y-2">
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+                {step.title}
+              </h3>
+              <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
+                {step.body}
+              </p>
+              <img
+                src={step.imageSrc}
+                alt={step.imageAlt}
+                className="w-full rounded-xl border border-zinc-200 dark:border-zinc-700"
+                loading="lazy"
+              />
+            </section>
+          ))}
+
+          <section className="space-y-1 rounded-xl bg-zinc-50 p-3 text-sm text-zinc-600 dark:bg-zinc-800/60 dark:text-zinc-300">
+            <p className="font-semibold text-zinc-800 dark:text-zinc-100">
+              ちょっとしたヒント
+            </p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>間違えたら「取り消し」で直前のタップを戻せます</li>
+              <li>名前は画面下の「編集」や「名前を設定」からいつでも変えられます</li>
+              <li>表示タブでは、自分の計測のコメントや地点もあとから直せます</li>
+            </ul>
+          </section>
+        </div>
+
+        <div className="border-t border-zinc-200 p-3 dark:border-zinc-700">
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full rounded-lg bg-zinc-900 py-3 text-sm font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900"
+          >
+            閉じる
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type HelpButtonProps = {
+  onClick: () => void;
+  className?: string;
+};
+
+export function HelpButton({ onClick, className = "" }: HelpButtonProps) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="使い方を見る"
+      title="使い方"
+      className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-zinc-300 text-base font-semibold text-zinc-600 hover:bg-zinc-50 dark:border-zinc-600 dark:text-zinc-300 dark:hover:bg-zinc-800 ${className}`}
+    >
+      ?
+    </button>
+  );
+}
