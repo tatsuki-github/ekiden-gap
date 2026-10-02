@@ -17,7 +17,6 @@ type MeasurementHistoryProps = {
   observersById: Record<string, Observer>;
   teams: Team[];
   currentObserverId: string | null;
-  excludeSessionId?: string | null;
   onObserverRenamed: (observerId: string, name: string) => void;
   onSessionUpdated: (
     sessionId: string,
@@ -40,7 +39,6 @@ export function MeasurementHistory({
   observersById,
   teams,
   currentObserverId,
-  excludeSessionId,
   onObserverRenamed,
   onSessionUpdated,
   onSessionDeleted,
@@ -55,7 +53,6 @@ export function MeasurementHistory({
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const displaySessions = sessions.filter((s) => {
-    if (excludeSessionId && s.id === excludeSessionId) return false;
     const records = recordsBySession[s.id] ?? [];
     return records.length > 0;
   });
@@ -142,7 +139,7 @@ export function MeasurementHistory({
   return (
     <section className="mt-10 space-y-4 border-t border-zinc-200 pt-6 dark:border-zinc-700">
       <h2 className="text-base font-semibold text-zinc-700 dark:text-zinc-200">
-        他の計測
+        計測一覧
       </h2>
       {displaySessions.map((session) => {
         const records = [...(recordsBySession[session.id] ?? [])].sort(

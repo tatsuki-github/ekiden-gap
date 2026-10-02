@@ -236,10 +236,25 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     ? realtime.recordsBySession[previousSession.id] ?? null
     : null;
 
-  const excludeSessionId =
-    measurement.session?.status === "measuring"
-      ? measurement.session.id
-      : null;
+  // Show own in-progress session in the bottom list (with 計測中), using local
+  // records / heartbeat so it appears immediately and stays marked active.
+  const localMeasuring =
+    measurement.session?.status === "measuring" ? measurement.session : null;
+  const historySessions = localMeasuring
+    ? realtime.sessions.some((s) => s.id === localMeasuring.id)
+      ? realtime.sessions.map((s) =>
+          s.id === localMeasuring.id ? localMeasuring : s
+        )
+      : [localMeasuring, ...realtime.sessions]
+    : realtime.sessions;
+  const historyRecordsBySession = localMeasuring
+    ? {
+        ...realtime.recordsBySession,
+        [localMeasuring.id]: measurement.records.map(
+          ({ syncStatus: _syncStatus, ...record }) => record
+        ),
+      }
+    : realtime.recordsBySession;
 
   return (
     <div className="mx-auto w-full max-w-md px-4 py-6 pb-16">
@@ -282,12 +297,11 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       />
 
       <MeasurementHistory
-        sessions={realtime.sessions}
-        recordsBySession={realtime.recordsBySession}
+        sessions={historySessions}
+        recordsBySession={historyRecordsBySession}
         observersById={realtime.observersById}
         teams={teams}
         currentObserverId={observerId}
-        excludeSessionId={excludeSessionId}
         onObserverRenamed={(id, name) => {
           realtime.renameObserverLocally(id, name);
           setObservers((prev) =>
