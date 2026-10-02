@@ -5,6 +5,7 @@ type PresetChipsProps = {
   value: string;
   onSelect: (label: string) => void;
   emptyHint?: string;
+  emphasize?: boolean;
 };
 
 export function PresetChips({
@@ -12,6 +13,7 @@ export function PresetChips({
   value,
   onSelect,
   emptyHint,
+  emphasize = false,
 }: PresetChipsProps) {
   if (options.length === 0) {
     if (!emptyHint) return null;
@@ -32,7 +34,9 @@ export function PresetChips({
             className={
               selected
                 ? "rounded-lg bg-zinc-900 px-3 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
-                : "rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+                : emphasize
+                  ? "rounded-lg border-2 border-amber-500 bg-white px-3 py-2 text-sm font-semibold text-amber-950 dark:border-amber-400 dark:bg-zinc-900 dark:text-amber-50"
+                  : "rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
             }
           >
             {label}
