@@ -26,8 +26,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="ja" className={`${notoSansJp.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col bg-white font-sans text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
+    <html
+      lang="ja"
+      className={`${notoSansJp.variable} h-full antialiased`}
+      style={{ colorScheme: "light" }}
+    >
+      <body className="flex min-h-full flex-col bg-white font-sans text-zinc-900">
         {children}
       </body>
     </html>

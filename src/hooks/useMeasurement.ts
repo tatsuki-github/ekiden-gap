@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { closeObserverMeasuringSessions } from "@/lib/measurement/closeOwnSessions";
+import { MEASURING_HEARTBEAT_MS } from "@/lib/measurement/presence";
 import { supabase } from "@/lib/supabase/client";
 import type {
   LocalMeasurementRecord,
@@ -19,18 +21,22 @@ type UseMeasurement = {
   complete: () => Promise<void>;
   startNew: () => Promise<void>;
   retrySync: (recordId: string) => Promise<void>;
+  syncComment: (comment: string) => Promise<void>;
+  syncLocationMemo: (locationMemo: string) => Promise<void>;
 };
 
 type UseMeasurementOptions = {
   raceId: string;
   observerId: string;
   locationMemo: string;
+  comment: string;
 };
 
 export function useMeasurement({
   raceId,
   observerId,
   locationMemo,
+  comment,
 }: UseMeasurementOptions): UseMeasurement {
   const [session, setSession] = useState<MeasurementSession | null>(null);
   const [records, setRecords] = useState<LocalMeasurementRecord[]>([]);
@@ -40,22 +46,30 @@ export function useMeasurement({
   const sessionRef = useRef<MeasurementSession | null>(null);
   const recordsRef = useRef<LocalMeasurementRecord[]>([]);
   const memoRef = useRef(locationMemo);
+  const commentRef = useRef(comment);
+  const isCompletedViewRef = useRef(false);
 
   sessionRef.current = session;
   recordsRef.current = records;
   memoRef.current = locationMemo;
+  commentRef.current = comment;
+  isCompletedViewRef.current = isCompletedView;
 
   const ensureSession = useCallback(async (): Promise<MeasurementSession> => {
     if (sessionRef.current) return sessionRef.current;
 
     const trimmedMemo = memoRef.current.trim();
+    const trimmedComment = commentRef.current.trim();
+    const now = new Date().toISOString();
     const { data, error } = await supabase
       .from("measurement_sessions")
       .insert({
         race_id: raceId,
         observer_id: observerId,
         location_memo: trimmedMemo.length > 0 ? trimmedMemo : null,
+        comment: trimmedComment.length > 0 ? trimmedComment : null,
         status: "measuring",
+        last_seen_at: now,
       })
       .select("*")
       .single();
@@ -69,6 +83,150 @@ export function useMeasurement({
     setSession(created);
     return created;
   }, [raceId, observerId]);
+
+  const syncComment = useCallback(async (value: string) => {
+    commentRef.current = value;
+    const current = sessionRef.current;
+    if (!current || isCompletedViewRef.current) return;
+    if (current.status !== "measuring") return;
+
+    const trimmed = value.trim();
+    const commentValue = trimmed.length > 0 ? trimmed : null;
+    const { error } = await supabase
+      .from("measurement_sessions")
+      .update({ comment: commentValue })
+      .eq("id", current.id)
+      .eq("status", "measuring");
+    if (error) return;
+
+    const next = { ...current, comment: commentValue };
+    sessionRef.current = next;
+    setSession(next);
+  }, []);
+
+  const syncLocationMemo = useCallback(async (value: string) => {
+    memoRef.current = value;
+    const current = sessionRef.current;
+    if (!current || isCompletedViewRef.current) return;
+    if (current.status !== "measuring") return;
+
+    const trimmed = value.trim();
+    const memoValue = trimmed.length > 0 ? trimmed : null;
+    const { error } = await supabase
+      .from("measurement_sessions")
+      .update({ location_memo: memoValue })
+      .eq("id", current.id)
+      .eq("status", "measuring");
+    if (error) return;
+
+    const next = { ...current, location_memo: memoValue };
+    sessionRef.current = next;
+    setSession(next);
+  }, []);
+
+  const touchPresence = useCallback(async (sessionId: string) => {
+    const now = new Date().toISOString();
+    const { error } = await supabase
+      .from("measurement_sessions")
+      .update({ last_seen_at: now })
+      .eq("id", sessionId)
+      .eq("status", "measuring");
+    if (error) return;
+    setSession((prev) =>
+      prev && prev.id === sessionId ? { ...prev, last_seen_at: now } : prev
+    );
+    if (sessionRef.current?.id === sessionId) {
+      sessionRef.current = { ...sessionRef.current, last_seen_at: now };
+    }
+  }, []);
+
+  const leaveMeasuringSession = useCallback(() => {
+    const current = sessionRef.current;
+    if (!current || isCompletedViewRef.current) return;
+    if (current.status !== "measuring") return;
+
+    const hasRecords = recordsRef.current.length > 0;
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!supabaseUrl || !supabaseAnonKey) return;
+
+    const headers: Record<string, string> = {
+      apikey: supabaseAnonKey,
+      Authorization: `Bearer ${supabaseAnonKey}`,
+      "Content-Type": "application/json",
+      Prefer: "return=minimal",
+    };
+
+    if (!hasRecords) {
+      void fetch(
+        `${supabaseUrl}/rest/v1/measurement_sessions?id=eq.${current.id}&status=eq.measuring`,
+        { method: "DELETE", headers, keepalive: true }
+      );
+      sessionRef.current = null;
+      setSession(null);
+      return;
+    }
+
+    const completedAt = new Date().toISOString();
+    void fetch(
+      `${supabaseUrl}/rest/v1/measurement_sessions?id=eq.${current.id}&status=eq.measuring`,
+      {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({
+          status: "completed",
+          completed_at: completedAt,
+          last_seen_at: completedAt,
+        }),
+        keepalive: true,
+      }
+    );
+    sessionRef.current = {
+      ...current,
+      status: "completed",
+      completed_at: completedAt,
+      last_seen_at: completedAt,
+    };
+    setSession(sessionRef.current);
+    setIsCompletedView(true);
+  }, []);
+
+  useEffect(() => {
+    if (!session || isCompletedView || session.status !== "measuring") {
+      return;
+    }
+
+    const sessionId = session.id;
+
+    const beat = () => {
+      if (document.visibilityState !== "visible") return;
+      void touchPresence(sessionId);
+    };
+
+    beat();
+    const timer = window.setInterval(beat, MEASURING_HEARTBEAT_MS);
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void touchPresence(sessionId);
+      }
+    };
+
+    const onPageHide = () => {
+      leaveMeasuringSession();
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("beforeunload", onPageHide);
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("beforeunload", onPageHide);
+    };
+  }, [session, isCompletedView, touchPresence, leaveMeasuringSession]);
 
   const persistRecord = useCallback(
     async (
@@ -109,8 +267,10 @@ export function useMeasurement({
         recordsRef.current = next;
         return next;
       });
+
+      void touchPresence(currentSession.id);
     },
-    []
+    [touchPresence]
   );
 
   const tapTeam = useCallback(
@@ -187,8 +347,9 @@ export function useMeasurement({
 
     if (last.session_id) {
       await supabase.from("measurement_records").delete().eq("id", last.id);
+      void touchPresence(last.session_id);
     }
-  }, [isCompletedView]);
+  }, [isCompletedView, touchPresence]);
 
   const setReferenceTeam = useCallback((teamId: string) => {
     setReferenceTeamId(teamId);
@@ -203,6 +364,7 @@ export function useMeasurement({
       .update({
         status: "completed",
         completed_at: completedAt,
+        last_seen_at: completedAt,
       })
       .eq("id", session.id)
       .select("*")
@@ -225,6 +387,39 @@ export function useMeasurement({
     setReferenceTeamId(null);
     setIsCompletedView(false);
   }, []);
+
+  // Reopen / first load: finish any leftover measuring session and start fresh.
+  useEffect(() => {
+    if (!observerId) return;
+
+    let cancelled = false;
+
+    const resetForOpen = async () => {
+      await closeObserverMeasuringSessions(raceId, observerId);
+      if (cancelled) return;
+      sessionRef.current = null;
+      recordsRef.current = [];
+      tappedTeamIdsRef.current = new Set();
+      setSession(null);
+      setRecords([]);
+      setReferenceTeamId(null);
+      setIsCompletedView(false);
+    };
+
+    void resetForOpen();
+
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        void resetForOpen();
+      }
+    };
+    window.addEventListener("pageshow", onPageShow);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [raceId, observerId]);
 
   const retrySync = useCallback(
     async (recordId: string) => {
@@ -265,5 +460,7 @@ export function useMeasurement({
     complete,
     startNew,
     retrySync,
+    syncComment,
+    syncLocationMemo,
   };
 }

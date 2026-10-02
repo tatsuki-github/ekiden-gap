@@ -12,6 +12,8 @@ export type Team = {
   race_id: string;
   name: string;
   display_order: number;
+  color: string | null;
+  accent_color: string | null;
 };
 
 export type Observer = {
@@ -31,7 +33,9 @@ export type MeasurementSession = {
   latitude: number | null;
   longitude: number | null;
   location_memo: string | null;
+  comment: string | null;
   status: "measuring" | "completed";
+  last_seen_at: string;
   created_at: string;
   completed_at: string | null;
 };

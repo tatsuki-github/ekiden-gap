@@ -1,6 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  isActivelyMeasuring,
+  MEASURING_STALE_POLL_MS,
+} from "@/lib/measurement/presence";
 import { supabase } from "@/lib/supabase/client";
 import type {
   MeasurementRecord,
@@ -9,27 +13,89 @@ import type {
 } from "@/types/database";
 
 type UseRaceRealtime = {
-  completedSessions: MeasurementSession[];
+  sessions: MeasurementSession[];
   recordsBySession: Record<string, MeasurementRecord[]>;
   observersById: Record<string, Observer>;
   renameObserverLocally: (observerId: string, name: string) => void;
   updateSessionLocally: (
     sessionId: string,
-    patch: Partial<Pick<MeasurementSession, "location_memo">>
+    patch: Partial<
+      Pick<MeasurementSession, "location_memo" | "comment" | "last_seen_at">
+    >
   ) => void;
   removeSessionLocally: (sessionId: string) => void;
 };
 
+function sortSessions(
+  sessions: MeasurementSession[],
+  recordsBySession: Record<string, MeasurementRecord[]>,
+  nowMs: number = Date.now()
+): MeasurementSession[] {
+  const activityMs = (session: MeasurementSession) => {
+    const records = recordsBySession[session.id] ?? [];
+    if (records.length > 0) {
+      return Math.max(...records.map((r) => r.measured_at_ms));
+    }
+    return new Date(session.created_at).getTime();
+  };
+
+  return [...sessions].sort((a, b) => {
+    const aLive = isActivelyMeasuring(a, nowMs);
+    const bLive = isActivelyMeasuring(b, nowMs);
+    if (aLive !== bLive) return aLive ? -1 : 1;
+    return activityMs(b) - activityMs(a);
+  });
+}
+
+async function settleStaleMeasuringSessions(
+  sessions: MeasurementSession[],
+  recordsBySession: Record<string, MeasurementRecord[]>
+): Promise<boolean> {
+  const now = Date.now();
+  const stale = sessions.filter(
+    (s) => s.status === "measuring" && !isActivelyMeasuring(s, now)
+  );
+  if (stale.length === 0) return false;
+
+  await Promise.all(
+    stale.map(async (session) => {
+      const records = recordsBySession[session.id] ?? [];
+      if (records.length === 0) {
+        await supabase
+          .from("measurement_sessions")
+          .delete()
+          .eq("id", session.id)
+          .eq("status", "measuring");
+        return;
+      }
+      const completedAt = session.last_seen_at || new Date().toISOString();
+      await supabase
+        .from("measurement_sessions")
+        .update({
+          status: "completed",
+          completed_at: completedAt,
+        })
+        .eq("id", session.id)
+        .eq("status", "measuring");
+    })
+  );
+
+  return true;
+}
+
 export function useRaceRealtime(raceId: string): UseRaceRealtime {
-  const [completedSessions, setCompletedSessions] = useState<
-    MeasurementSession[]
-  >([]);
+  const [sessions, setSessions] = useState<MeasurementSession[]>([]);
   const [recordsBySession, setRecordsBySession] = useState<
     Record<string, MeasurementRecord[]>
   >({});
   const [observersById, setObserversById] = useState<Record<string, Observer>>(
     {}
   );
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const sessionsRef = useRef(sessions);
+  const recordsRef = useRef(recordsBySession);
+  sessionsRef.current = sessions;
+  recordsRef.current = recordsBySession;
 
   const loadInitial = useCallback(async () => {
     const [sessionsRes, observersRes] = await Promise.all([
@@ -37,25 +103,22 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
         .from("measurement_sessions")
         .select("*")
         .eq("race_id", raceId)
-        .eq("status", "completed")
-        .order("completed_at", { ascending: false }),
+        .in("status", ["measuring", "completed"]),
       supabase.from("observers").select("*").eq("race_id", raceId),
     ]);
 
-    const sessions = (sessionsRes.data ?? []) as MeasurementSession[];
+    let fetchedSessions = (sessionsRes.data ?? []) as MeasurementSession[];
     const observers = (observersRes.data ?? []) as Observer[];
 
-    setCompletedSessions(sessions);
-    setObserversById(
-      Object.fromEntries(observers.map((o) => [o.id, o]))
-    );
+    setObserversById(Object.fromEntries(observers.map((o) => [o.id, o])));
 
-    if (sessions.length === 0) {
+    if (fetchedSessions.length === 0) {
+      setSessions([]);
       setRecordsBySession({});
       return;
     }
 
-    const sessionIds = sessions.map((s) => s.id);
+    const sessionIds = fetchedSessions.map((s) => s.id);
     const { data: records } = await supabase
       .from("measurement_records")
       .select("*")
@@ -67,11 +130,60 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
       if (!grouped[record.session_id]) grouped[record.session_id] = [];
       grouped[record.session_id].push(record);
     }
+
+    const settled = await settleStaleMeasuringSessions(
+      fetchedSessions,
+      grouped
+    );
+    if (settled) {
+      const { data: refreshed } = await supabase
+        .from("measurement_sessions")
+        .select("*")
+        .eq("race_id", raceId)
+        .in("status", ["measuring", "completed"]);
+      fetchedSessions = (refreshed ?? []) as MeasurementSession[];
+
+      const refreshedIds = new Set(fetchedSessions.map((s) => s.id));
+      const nextGrouped: Record<string, MeasurementRecord[]> = {};
+      for (const id of refreshedIds) {
+        if (grouped[id]) nextGrouped[id] = grouped[id];
+      }
+      setRecordsBySession(nextGrouped);
+      setSessions(sortSessions(fetchedSessions, nextGrouped));
+      setNowMs(Date.now());
+      return;
+    }
+
     setRecordsBySession(grouped);
+    setSessions(sortSessions(fetchedSessions, grouped));
+    setNowMs(Date.now());
   }, [raceId]);
 
   useEffect(() => {
     void loadInitial();
+  }, [loadInitial]);
+
+  // Viewers must poll: if the other client dies without writing, no Realtime event fires.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const tick = Date.now();
+      setNowMs(tick);
+
+      const hasStale = sessionsRef.current.some(
+        (s) => s.status === "measuring" && !isActivelyMeasuring(s, tick)
+      );
+      if (hasStale) {
+        void loadInitial();
+        return;
+      }
+
+      // Still re-sort / refresh UI clock for active measuring badges
+      setSessions((prev) => sortSessions(prev, recordsRef.current, tick));
+    }, MEASURING_STALE_POLL_MS);
+
+    return () => {
+      window.clearInterval(timer);
+    };
   }, [loadInitial]);
 
   useEffect(() => {
@@ -136,9 +248,11 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
   const updateSessionLocally = useCallback(
     (
       sessionId: string,
-      patch: Partial<Pick<MeasurementSession, "location_memo">>
+      patch: Partial<
+        Pick<MeasurementSession, "location_memo" | "comment" | "last_seen_at">
+      >
     ) => {
-      setCompletedSessions((prev) =>
+      setSessions((prev) =>
         prev.map((session) =>
           session.id === sessionId ? { ...session, ...patch } : session
         )
@@ -148,7 +262,7 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
   );
 
   const removeSessionLocally = useCallback((sessionId: string) => {
-    setCompletedSessions((prev) => prev.filter((s) => s.id !== sessionId));
+    setSessions((prev) => prev.filter((s) => s.id !== sessionId));
     setRecordsBySession((prev) => {
       const next = { ...prev };
       delete next[sessionId];
@@ -156,8 +270,11 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
     });
   }, []);
 
+  // Recompute "active" using current clock so consumers get fresh isActivelyMeasuring
+  const sessionsForUi = sortSessions(sessions, recordsBySession, nowMs);
+
   return {
-    completedSessions,
+    sessions: sessionsForUi,
     recordsBySession,
     observersById,
     renameObserverLocally,

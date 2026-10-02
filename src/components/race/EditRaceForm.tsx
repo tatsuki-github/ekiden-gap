@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { HomeLink } from "@/components/HomeLink";
 import { updateRememberedRace } from "@/lib/races/recent";
+import { TEAM_COLOR_OPTIONS, teamCardBackgroundStyle } from "@/lib/teams/colors";
 import { supabase } from "@/lib/supabase/client";
 import type { Race, RaceCategory, Team } from "@/types/database";
 
@@ -11,6 +12,8 @@ type EditTeamRow = {
   key: string;
   id: string | null;
   name: string;
+  color: string | null;
+  accentColor: string | null;
 };
 
 type EditRaceFormProps = {
@@ -24,8 +27,8 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
   const [name, setName] = useState("");
   const [category, setCategory] = useState<RaceCategory | "">("");
   const [teams, setTeams] = useState<EditTeamRow[]>([
-    { key: crypto.randomUUID(), id: null, name: "" },
-    { key: crypto.randomUUID(), id: null, name: "" },
+    { key: crypto.randomUUID(), id: null, name: "", color: null, accentColor: null },
+    { key: crypto.randomUUID(), id: null, name: "", color: null, accentColor: null },
   ]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,6 +60,8 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
         key: t.id,
         id: t.id,
         name: t.name,
+        color: t.color ?? null,
+        accentColor: t.accent_color ?? null,
       }));
       setTeams(
         loaded.length >= 2
@@ -67,6 +72,8 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
                 key: crypto.randomUUID(),
                 id: null,
                 name: "",
+                color: null,
+                accentColor: null,
               })),
             ]
       );
@@ -76,16 +83,34 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
     void load();
   }, [raceId]);
 
-  const updateTeam = (index: number, value: string) => {
+  const updateTeamName = (index: number, value: string) => {
     setTeams((prev) =>
       prev.map((t, i) => (i === index ? { ...t, name: value } : t))
+    );
+  };
+
+  const updateTeamColor = (index: number, color: string | null) => {
+    setTeams((prev) =>
+      prev.map((t, i) => (i === index ? { ...t, color } : t))
+    );
+  };
+
+  const updateTeamAccentColor = (index: number, accentColor: string | null) => {
+    setTeams((prev) =>
+      prev.map((t, i) => (i === index ? { ...t, accentColor } : t))
     );
   };
 
   const addTeam = () => {
     setTeams((prev) => [
       ...prev,
-      { key: crypto.randomUUID(), id: null, name: "" },
+      {
+        key: crypto.randomUUID(),
+        id: null,
+        name: "",
+        color: null,
+        accentColor: null,
+      },
     ]);
   };
 
@@ -113,7 +138,12 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
 
     const trimmedName = name.trim();
     const trimmedTeams = teams
-      .map((t) => ({ id: t.id, name: t.name.trim() }))
+      .map((t) => ({
+        id: t.id,
+        name: t.name.trim(),
+        color: t.color,
+        accentColor: t.accentColor,
+      }))
       .filter((t) => t.name.length > 0);
 
     if (!trimmedName) {
@@ -146,13 +176,17 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
       return;
     }
 
-    // Update existing / insert new
     for (let i = 0; i < trimmedTeams.length; i++) {
       const team = trimmedTeams[i];
       if (team.id) {
         const { error: teamError } = await supabase
           .from("teams")
-          .update({ name: team.name, display_order: i })
+          .update({
+            name: team.name,
+            display_order: i,
+            color: team.color,
+            accent_color: team.accentColor,
+          })
           .eq("id", team.id);
         if (teamError) {
           setError("チームの更新に失敗しました");
@@ -164,6 +198,8 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
           race_id: raceId,
           name: team.name,
           display_order: i,
+          color: team.color,
+          accent_color: team.accentColor,
         });
         if (teamError) {
           setError("チームの追加に失敗しました");
@@ -173,7 +209,6 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
       }
     }
 
-    // フォームから外した既存チームだけ削除（今回新規追加したものは対象外）
     const keptIds = new Set(
       trimmedTeams.map((t) => t.id).filter((id): id is string => Boolean(id))
     );
@@ -271,45 +306,124 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
 
       <div className="space-y-3">
         <p className="text-sm font-medium">参加チーム</p>
-        <p className="text-xs text-zinc-500">↑↓ で並び順を変更できます</p>
+        <p className="text-xs text-zinc-500">
+          ↑↓ で並び順。色はユニフォームのメイン／アクセント（最大2色）です
+        </p>
         {teams.map((team, index) => (
-          <div key={team.key} className="flex gap-2">
-            <div className="flex shrink-0 flex-col gap-1">
-              <button
-                type="button"
-                onClick={() => moveTeam(index, -1)}
-                disabled={index === 0}
-                className="flex h-8 w-9 items-center justify-center rounded-lg border border-zinc-300 text-sm disabled:opacity-30 dark:border-zinc-600"
-                aria-label="上へ"
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                onClick={() => moveTeam(index, 1)}
-                disabled={index === teams.length - 1}
-                className="flex h-8 w-9 items-center justify-center rounded-lg border border-zinc-300 text-sm disabled:opacity-30 dark:border-zinc-600"
-                aria-label="下へ"
-              >
-                ↓
-              </button>
+          <div
+            key={team.key}
+            className="space-y-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-700"
+            style={teamCardBackgroundStyle(team.color, team.accentColor)}
+          >
+            <div className="flex gap-2">
+              <div className="flex shrink-0 flex-col gap-1">
+                <button
+                  type="button"
+                  onClick={() => moveTeam(index, -1)}
+                  disabled={index === 0}
+                  className="flex h-8 w-9 items-center justify-center rounded-lg border border-zinc-300 bg-white/80 text-sm disabled:opacity-30 dark:border-zinc-600 dark:bg-zinc-900/80"
+                  aria-label="上へ"
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  onClick={() => moveTeam(index, 1)}
+                  disabled={index === teams.length - 1}
+                  className="flex h-8 w-9 items-center justify-center rounded-lg border border-zinc-300 bg-white/80 text-sm disabled:opacity-30 dark:border-zinc-600 dark:bg-zinc-900/80"
+                  aria-label="下へ"
+                >
+                  ↓
+                </button>
+              </div>
+              <input
+                type="text"
+                value={team.name}
+                onChange={(e) => updateTeamName(index, e.target.value)}
+                className="w-full rounded-lg border border-zinc-300 bg-white/90 px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900/90 dark:text-zinc-100"
+                placeholder={`チーム ${index + 1}`}
+              />
+              {teams.length > 2 && (
+                <button
+                  type="button"
+                  onClick={() => removeTeamRow(index)}
+                  className="shrink-0 rounded-lg border border-zinc-300 bg-white/80 px-3 text-sm text-zinc-600 dark:border-zinc-600 dark:bg-zinc-900/80"
+                >
+                  削除
+                </button>
+              )}
             </div>
-            <input
-              type="text"
-              value={team.name}
-              onChange={(e) => updateTeam(index, e.target.value)}
-              className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
-              placeholder={`チーム ${index + 1}`}
-            />
-            {teams.length > 2 && (
-              <button
-                type="button"
-                onClick={() => removeTeamRow(index)}
-                className="shrink-0 rounded-lg border border-zinc-300 px-3 text-sm text-zinc-600 dark:border-zinc-600"
-              >
-                削除
-              </button>
-            )}
+
+            <div className="space-y-1.5 rounded-lg bg-white/70 p-2 dark:bg-zinc-900/70">
+              <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
+                メインカラー
+              </p>
+              <div className="grid grid-cols-6 gap-2 sm:grid-cols-9">
+                {TEAM_COLOR_OPTIONS.map((option) => {
+                  const selected =
+                    (option.value == null && team.color == null) ||
+                    option.value === team.color;
+                  return (
+                    <button
+                      key={`main-${option.value ?? "none"}-${option.label}`}
+                      type="button"
+                      onClick={() => updateTeamColor(index, option.value)}
+                      title={option.label}
+                      aria-label={`メイン色: ${option.label}`}
+                      aria-pressed={selected}
+                      className={`h-8 w-8 justify-self-center rounded-full border-2 ${
+                        selected
+                          ? "border-zinc-900 ring-2 ring-zinc-900/30 dark:border-zinc-100 dark:ring-zinc-100/30"
+                          : "border-zinc-300 dark:border-zinc-600"
+                      }`}
+                      style={{
+                        backgroundColor: option.swatch,
+                        boxShadow:
+                          option.value === "#18181b"
+                            ? "inset 0 0 0 1px rgba(255,255,255,0.35)"
+                            : undefined,
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 rounded-lg bg-white/70 p-2 dark:bg-zinc-900/70">
+              <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
+                アクセントカラー
+                <span className="ml-1 font-normal text-zinc-500">（任意）</span>
+              </p>
+              <div className="grid grid-cols-6 gap-2 sm:grid-cols-9">
+                {TEAM_COLOR_OPTIONS.map((option) => {
+                  const selected =
+                    (option.value == null && team.accentColor == null) ||
+                    option.value === team.accentColor;
+                  return (
+                    <button
+                      key={`accent-${option.value ?? "none"}-${option.label}`}
+                      type="button"
+                      onClick={() => updateTeamAccentColor(index, option.value)}
+                      title={option.label}
+                      aria-label={`アクセント色: ${option.label}`}
+                      aria-pressed={selected}
+                      className={`h-8 w-8 justify-self-center rounded-full border-2 disabled:opacity-30 ${
+                        selected
+                          ? "border-zinc-900 ring-2 ring-zinc-900/30 dark:border-zinc-100 dark:ring-zinc-100/30"
+                          : "border-zinc-300 dark:border-zinc-600"
+                      }`}
+                      style={{
+                        backgroundColor: option.swatch,
+                        boxShadow:
+                          option.value === "#18181b"
+                            ? "inset 0 0 0 1px rgba(255,255,255,0.35)"
+                            : undefined,
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
           </div>
         ))}
         <button

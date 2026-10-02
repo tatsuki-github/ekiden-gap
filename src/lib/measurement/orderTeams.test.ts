@@ -3,9 +3,9 @@ import { orderTeamsByPreviousMeasurement } from "./orderTeams";
 import type { MeasurementRecord, Team } from "@/types/database";
 
 const teams: Team[] = [
-  { id: "a", race_id: "r", name: "A", display_order: 0 },
-  { id: "b", race_id: "r", name: "B", display_order: 1 },
-  { id: "c", race_id: "r", name: "C", display_order: 2 },
+  { id: "a", race_id: "r", name: "A", display_order: 0, color: null, accent_color: null },
+  { id: "b", race_id: "r", name: "B", display_order: 1, color: null, accent_color: null },
+  { id: "c", race_id: "r", name: "C", display_order: 2, color: null, accent_color: null },
 ];
 
 describe("orderTeamsByPreviousMeasurement", () => {

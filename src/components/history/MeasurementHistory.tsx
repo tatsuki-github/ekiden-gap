@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { calculateGap, formatGapInteger } from "@/lib/measurement/gap";
+import { isActivelyMeasuring } from "@/lib/measurement/presence";
 import { supabase } from "@/lib/supabase/client";
 import type {
   MeasurementRecord,
@@ -16,10 +17,11 @@ type MeasurementHistoryProps = {
   observersById: Record<string, Observer>;
   teams: Team[];
   currentObserverId: string | null;
+  excludeSessionId?: string | null;
   onObserverRenamed: (observerId: string, name: string) => void;
   onSessionUpdated: (
     sessionId: string,
-    patch: { location_memo: string | null }
+    patch: { location_memo: string | null; comment: string | null }
   ) => void;
   onSessionDeleted: (sessionId: string) => void;
 };
@@ -38,6 +40,7 @@ export function MeasurementHistory({
   observersById,
   teams,
   currentObserverId,
+  excludeSessionId,
   onObserverRenamed,
   onSessionUpdated,
   onSessionDeleted,
@@ -46,11 +49,13 @@ export function MeasurementHistory({
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editMemo, setEditMemo] = useState("");
+  const [editComment, setEditComment] = useState("");
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const displaySessions = sessions.filter((s) => {
+    if (excludeSessionId && s.id === excludeSessionId) return false;
     const records = recordsBySession[s.id] ?? [];
     return records.length > 0;
   });
@@ -61,6 +66,7 @@ export function MeasurementHistory({
     setEditingSessionId(session.id);
     setEditName(observer.name);
     setEditMemo(session.location_memo ?? "");
+    setEditComment(session.comment ?? "");
     setEditError(null);
   };
 
@@ -71,9 +77,11 @@ export function MeasurementHistory({
 
   const saveEdit = async (session: MeasurementSession) => {
     if (session.observer_id !== currentObserverId) return;
+    if (isActivelyMeasuring(session)) return;
 
     const trimmedName = editName.trim();
     const trimmedMemo = editMemo.trim();
+    const trimmedComment = editComment.trim();
     if (!trimmedName) {
       setEditError("名前を入力してください");
       return;
@@ -83,6 +91,7 @@ export function MeasurementHistory({
     setEditError(null);
 
     const memoValue = trimmedMemo.length > 0 ? trimmedMemo : null;
+    const commentValue = trimmedComment.length > 0 ? trimmedComment : null;
 
     const [observerRes, sessionRes] = await Promise.all([
       supabase
@@ -91,7 +100,7 @@ export function MeasurementHistory({
         .eq("id", session.observer_id),
       supabase
         .from("measurement_sessions")
-        .update({ location_memo: memoValue })
+        .update({ location_memo: memoValue, comment: commentValue })
         .eq("id", session.id)
         .eq("observer_id", currentObserverId),
     ]);
@@ -104,7 +113,10 @@ export function MeasurementHistory({
     }
 
     onObserverRenamed(session.observer_id, trimmedName);
-    onSessionUpdated(session.id, { location_memo: memoValue });
+    onSessionUpdated(session.id, {
+      location_memo: memoValue,
+      comment: commentValue,
+    });
     setEditingSessionId(null);
   };
 
@@ -141,6 +153,7 @@ export function MeasurementHistory({
         const observer = observersById[session.observer_id];
         const referenceTimestamp = records[0].measured_at_ms;
         const isOwn = session.observer_id === currentObserverId;
+        const isMeasuring = isActivelyMeasuring(session);
         const placeLabel =
           session.location_memo?.trim() || observer?.name || "不明";
         const isEditing = editingSessionId === session.id;
@@ -148,9 +161,13 @@ export function MeasurementHistory({
         return (
           <div
             key={session.id}
-            className="space-y-3 border-b border-zinc-200 pb-4 dark:border-zinc-700"
+            className={
+              isMeasuring
+                ? "space-y-3 rounded-xl border-2 border-amber-500 bg-amber-50 p-3 dark:border-amber-400 dark:bg-amber-950/40"
+                : "space-y-3 border-b border-zinc-200 pb-4 dark:border-zinc-700"
+            }
           >
-            <div className="flex items-baseline justify-between gap-2">
+            <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
                 {isEditing && observer ? (
                   <div className="space-y-3">
@@ -186,6 +203,22 @@ export function MeasurementHistory({
                         placeholder="例: A地点 / D地点"
                       />
                     </div>
+                    <div className="space-y-1">
+                      <label
+                        className="block text-xs font-medium text-zinc-500"
+                        htmlFor={`edit-comment-${session.id}`}
+                      >
+                        コメント
+                      </label>
+                      <textarea
+                        id={`edit-comment-${session.id}`}
+                        value={editComment}
+                        onChange={(e) => setEditComment(e.target.value)}
+                        rows={2}
+                        className="w-full resize-y rounded border border-zinc-300 bg-white px-2 py-1.5 text-base dark:border-zinc-600 dark:bg-zinc-900"
+                        placeholder="自由記述"
+                      />
+                    </div>
                     {editError && (
                       <p className="text-sm text-red-600">{editError}</p>
                     )}
@@ -209,13 +242,20 @@ export function MeasurementHistory({
                   </div>
                 ) : (
                   <div>
-                    <p className="font-medium">
-                      📍 {placeLabel}
-                      {isOwn ? "（自分）" : ""}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isMeasuring && (
+                        <span className="inline-flex items-center rounded bg-amber-500 px-2 py-0.5 text-xs font-bold tracking-wide text-white dark:bg-amber-400 dark:text-amber-950">
+                          計測中
+                        </span>
+                      )}
+                      <p className="font-medium">
+                        📍 {placeLabel}
+                        {isOwn ? "（自分）" : ""}
+                      </p>
+                    </div>
                     <p className="text-sm text-zinc-500">
                       {observer?.name ?? "不明"}
-                      {observer && isOwn && (
+                      {observer && isOwn && !isMeasuring && (
                         <button
                           type="button"
                           onClick={() => startEdit(session, observer)}
@@ -225,12 +265,25 @@ export function MeasurementHistory({
                         </button>
                       )}
                     </p>
+                    {session.comment?.trim() && (
+                      <p className="mt-1 whitespace-pre-wrap text-sm text-zinc-600 dark:text-zinc-300">
+                        💬 {session.comment.trim()}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
               {!isEditing && (
-                <p className="shrink-0 text-sm text-zinc-500">
-                  {relativeTime(session.completed_at)}
+                <p
+                  className={
+                    isMeasuring
+                      ? "shrink-0 text-sm font-semibold text-amber-700 dark:text-amber-300"
+                      : "shrink-0 text-sm text-zinc-500"
+                  }
+                >
+                  {isMeasuring
+                    ? `${records.length}チーム`
+                    : relativeTime(session.created_at)}
                 </p>
               )}
             </div>
@@ -257,7 +310,7 @@ export function MeasurementHistory({
               })}
             </ul>
 
-            {isOwn && !isEditing && (
+            {isOwn && !isEditing && !isMeasuring && (
               <button
                 type="button"
                 disabled={deletingId === session.id}
