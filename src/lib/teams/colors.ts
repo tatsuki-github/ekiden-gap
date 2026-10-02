@@ -1,22 +1,127 @@
-function hexGray(level: number): string {
-  const v = Math.max(0, Math.min(255, Math.round(level)));
-  const h = v.toString(16).padStart(2, "0");
-  return `#${h}${h}${h}`;
-}
+/** 10 hues × 5 shades — common chromatic + neutral palette. */
+const HUE_ROWS: ReadonlyArray<{
+  hue: string;
+  shades: ReadonlyArray<{ value: string; shade: string }>;
+}> = [
+  {
+    hue: "無彩",
+    shades: [
+      { value: "#ffffff", shade: "白" },
+      { value: "#d4d4d8", shade: "薄灰" },
+      { value: "#a1a1aa", shade: "灰" },
+      { value: "#52525b", shade: "濃灰" },
+      { value: "#18181b", shade: "黒" },
+    ],
+  },
+  {
+    hue: "赤",
+    shades: [
+      { value: "#fecaca", shade: "淡" },
+      { value: "#f87171", shade: "明" },
+      { value: "#ef4444", shade: "標準" },
+      { value: "#b91c1c", shade: "濃" },
+      { value: "#7f1d1d", shade: "暗" },
+    ],
+  },
+  {
+    hue: "橙",
+    shades: [
+      { value: "#fed7aa", shade: "淡" },
+      { value: "#fb923c", shade: "明" },
+      { value: "#f97316", shade: "標準" },
+      { value: "#c2410c", shade: "濃" },
+      { value: "#7c2d12", shade: "暗" },
+    ],
+  },
+  {
+    hue: "黄",
+    shades: [
+      { value: "#fef08a", shade: "淡" },
+      { value: "#facc15", shade: "明" },
+      { value: "#eab308", shade: "標準" },
+      { value: "#a16207", shade: "濃" },
+      { value: "#713f12", shade: "暗" },
+    ],
+  },
+  {
+    hue: "黄緑",
+    shades: [
+      { value: "#d9f99d", shade: "淡" },
+      { value: "#a3e635", shade: "明" },
+      { value: "#84cc16", shade: "標準" },
+      { value: "#4d7c0f", shade: "濃" },
+      { value: "#365314", shade: "暗" },
+    ],
+  },
+  {
+    hue: "緑",
+    shades: [
+      { value: "#bbf7d0", shade: "淡" },
+      { value: "#4ade80", shade: "明" },
+      { value: "#22c55e", shade: "標準" },
+      { value: "#15803d", shade: "濃" },
+      { value: "#14532d", shade: "暗" },
+    ],
+  },
+  {
+    hue: "青緑",
+    shades: [
+      { value: "#99f6e4", shade: "淡" },
+      { value: "#2dd4bf", shade: "明" },
+      { value: "#14b8a6", shade: "標準" },
+      { value: "#0f766e", shade: "濃" },
+      { value: "#134e4a", shade: "暗" },
+    ],
+  },
+  {
+    hue: "青",
+    shades: [
+      { value: "#bfdbfe", shade: "淡" },
+      { value: "#60a5fa", shade: "明" },
+      { value: "#3b82f6", shade: "標準" },
+      { value: "#1d4ed8", shade: "濃" },
+      { value: "#1e3a8a", shade: "暗" },
+    ],
+  },
+  {
+    hue: "紫",
+    shades: [
+      { value: "#ddd6fe", shade: "淡" },
+      { value: "#a78bfa", shade: "明" },
+      { value: "#8b5cf6", shade: "標準" },
+      { value: "#6d28d9", shade: "濃" },
+      { value: "#4c1d95", shade: "暗" },
+    ],
+  },
+  {
+    hue: "桃",
+    shades: [
+      { value: "#fbcfe8", shade: "淡" },
+      { value: "#f472b6", shade: "明" },
+      { value: "#ec4899", shade: "標準" },
+      { value: "#be185d", shade: "濃" },
+      { value: "#831843", shade: "暗" },
+    ],
+  },
+];
 
-/** 50-step white → black grayscale palette. */
-const GRAY_SCALE_50 = Array.from({ length: 50 }, (_, i) => {
-  const value = hexGray(255 * (1 - i / 49));
-  const label = i === 0 ? "白" : i === 49 ? "黒" : `灰${i}`;
-  return { value, label, swatch: value };
-});
+const COLOR_50 = HUE_ROWS.flatMap((row) =>
+  row.shades.map((s) => ({
+    value: s.value,
+    label: row.hue === "無彩" ? s.shade : `${row.hue}${s.shade}`,
+    swatch: s.value,
+  }))
+);
 
-/** Preset background colors for team cards (なし + 50 grayscale). */
+/** Preset background colors for team cards (なし + 一般的な50色). */
 export const TEAM_COLOR_OPTIONS: ReadonlyArray<{
   value: string | null;
   label: string;
   swatch: string;
-}> = [{ value: null, label: "なし", swatch: "#ffffff" }, ...GRAY_SCALE_50];
+}> = [{ value: null, label: "なし", swatch: "#ffffff" }, ...COLOR_50];
+
+/** Grid rows for the color picker (なし is separate). */
+export const TEAM_COLOR_HUE_ROWS = HUE_ROWS;
 
 export type TeamColorValue = string | null;
 
@@ -42,6 +147,12 @@ export function colorLuminance(hex: string | null | undefined): number {
 export function isTeamColorValue(value: string | null | undefined): boolean {
   if (value == null) return true;
   return TEAM_COLOR_OPTIONS.some((o) => o.value === value);
+}
+
+export function teamColorLabel(value: string | null | undefined): string {
+  if (value == null) return "なし";
+  const found = TEAM_COLOR_OPTIONS.find((o) => o.value === value);
+  return found?.label ?? value;
 }
 
 /** Choose readable text color for a single background. */
