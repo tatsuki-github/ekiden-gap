@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PresetChips } from "@/components/measurement/PresetChips";
 import { calculateGap, formatGapInteger } from "@/lib/measurement/gap";
 import { isActivelyMeasuring } from "@/lib/measurement/presence";
@@ -21,6 +21,8 @@ type MeasurementHistoryProps = {
   currentObserverId: string | null;
   locationPresets?: string[];
   commentPresets?: string[];
+  focusSessionId?: string | null;
+  onFocusHandled?: () => void;
   onUserRenamed: (name: string) => Promise<void>;
   onSessionUpdated: (
     sessionId: string,
@@ -37,6 +39,8 @@ export function MeasurementHistory({
   currentObserverId,
   locationPresets = [],
   commentPresets = [],
+  focusSessionId = null,
+  onFocusHandled,
   onUserRenamed,
   onSessionUpdated,
   onSessionDeleted,
@@ -49,11 +53,36 @@ export function MeasurementHistory({
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [highlightedSessionId, setHighlightedSessionId] = useState<
+    string | null
+  >(null);
+  const scrolledToSessionRef = useRef<string | null>(null);
 
   const displaySessions = sessions.filter((s) => {
     const records = recordsBySession[s.id] ?? [];
     return records.length > 0;
   });
+
+  useEffect(() => {
+    if (!focusSessionId) return;
+    if (scrolledToSessionRef.current === focusSessionId) return;
+    if (!displaySessions.some((s) => s.id === focusSessionId)) return;
+
+    const el = document.getElementById(`session-${focusSessionId}`);
+    if (!el) return;
+
+    const sessionId = focusSessionId;
+    scrolledToSessionRef.current = sessionId;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlightedSessionId(sessionId);
+    onFocusHandled?.();
+
+    window.setTimeout(() => {
+      setHighlightedSessionId((current) =>
+        current === sessionId ? null : current
+      );
+    }, 2500);
+  }, [focusSessionId, displaySessions, onFocusHandled]);
 
   if (displaySessions.length === 0) {
     return (
@@ -161,13 +190,18 @@ export function MeasurementHistory({
           session.location_memo?.trim() || observer?.name || "不明";
         const isEditing = editingSessionId === session.id;
 
+        const isFocused = highlightedSessionId === session.id;
+
         return (
           <div
             key={session.id}
+            id={`session-${session.id}`}
             className={
               isMeasuring
                 ? "space-y-3 rounded-xl border-2 border-amber-500 bg-amber-50 p-3 dark:border-amber-400 dark:bg-amber-950/40"
-                : "space-y-3 border-b border-zinc-200 pb-4 dark:border-zinc-700"
+                : isFocused
+                  ? "space-y-3 rounded-xl border-2 border-zinc-800 bg-zinc-50 p-3 dark:border-zinc-200 dark:bg-zinc-900"
+                  : "space-y-3 border-b border-zinc-200 pb-4 dark:border-zinc-700"
             }
           >
             <div className="flex items-start justify-between gap-2">

@@ -21,7 +21,10 @@ type UseMeasurement = {
   /** End tapping and open the post-measure comment review. */
   complete: () => Promise<void>;
   /** Save the final comment and clear local measurement state. */
-  submitComment: (comment: string) => Promise<void>;
+  submitComment: (comment: string) => Promise<{
+    session: MeasurementSession;
+    records: MeasurementRecord[];
+  } | null>;
   startNew: () => Promise<void>;
   retrySync: (recordId: string) => Promise<void>;
   syncComment: (comment: string) => Promise<void>;
@@ -406,7 +409,7 @@ export function useMeasurement({
   const submitComment = useCallback(
     async (value: string) => {
       const current = sessionRef.current;
-      if (!current) return;
+      if (!current) return null;
 
       const trimmed = value.trim();
       const commentValue = trimmed.length > 0 ? trimmed : null;
@@ -419,8 +422,17 @@ export function useMeasurement({
         throw error;
       }
 
+      const records: MeasurementRecord[] = recordsRef.current.map(
+        ({ syncStatus: _syncStatus, ...record }) => record
+      );
+      const submitted: MeasurementSession = {
+        ...current,
+        comment: commentValue,
+      };
+
       commentRef.current = value;
       clearLocalMeasurement();
+      return { session: submitted, records };
     },
     [clearLocalMeasurement]
   );

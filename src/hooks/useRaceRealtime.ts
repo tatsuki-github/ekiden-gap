@@ -23,6 +23,10 @@ type UseRaceRealtime = {
       Pick<MeasurementSession, "location_memo" | "comment" | "last_seen_at">
     >
   ) => void;
+  upsertSessionLocally: (
+    session: MeasurementSession,
+    records?: MeasurementRecord[]
+  ) => void;
   removeSessionLocally: (sessionId: string) => void;
 };
 
@@ -261,6 +265,24 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
     []
   );
 
+  const upsertSessionLocally = useCallback(
+    (session: MeasurementSession, records?: MeasurementRecord[]) => {
+      setSessions((prev) => {
+        if (prev.some((s) => s.id === session.id)) {
+          return prev.map((s) => (s.id === session.id ? { ...s, ...session } : s));
+        }
+        return [session, ...prev];
+      });
+      if (records) {
+        setRecordsBySession((prev) => ({
+          ...prev,
+          [session.id]: records,
+        }));
+      }
+    },
+    []
+  );
+
   const removeSessionLocally = useCallback((sessionId: string) => {
     setSessions((prev) => prev.filter((s) => s.id !== sessionId));
     setRecordsBySession((prev) => {
@@ -279,6 +301,7 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
     observersById,
     renameObserverLocally,
     updateSessionLocally,
+    upsertSessionLocally,
     removeSessionLocally,
   };
 }

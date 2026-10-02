@@ -68,8 +68,13 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   const [comment, setComment] = useState("");
   const [joined, setJoined] = useState(false);
   const [activeTab, setActiveTab] = useState<RaceTab>("measure");
+  const [focusSessionId, setFocusSessionId] = useState<string | null>(null);
 
   const realtime = useRaceRealtime(raceId);
+
+  const handleFocusHandled = useCallback(() => {
+    setFocusSessionId(null);
+  }, []);
 
   const applyJoinedObserver = useCallback((observer: Observer) => {
     setObserverId(observer.id);
@@ -424,7 +429,14 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             void measurement.complete();
           }}
           onSubmitComment={async () => {
-            await measurement.submitComment(comment);
+            const submitted = await measurement.submitComment(comment);
+            if (submitted) {
+              realtime.upsertSessionLocally(
+                submitted.session,
+                submitted.records
+              );
+              setFocusSessionId(submitted.session.id);
+            }
             setComment("");
             setActiveTab("display");
           }}
@@ -449,6 +461,8 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             currentObserverId={observerId}
             locationPresets={locationPresets}
             commentPresets={commentPresets}
+            focusSessionId={focusSessionId}
+            onFocusHandled={handleFocusHandled}
             onUserRenamed={handleRenameUser}
             onSessionUpdated={(sessionId, patch) => {
               realtime.updateSessionLocally(sessionId, patch);
