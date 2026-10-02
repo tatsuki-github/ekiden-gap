@@ -2,6 +2,13 @@ import { supabase } from "@/lib/supabase/client";
 import type { DeviceProfile } from "@/types/database";
 import { getOrCreateDeviceId } from "./id";
 
+/** Display name used when joining without entering a personal name. */
+export const ANONYMOUS_DISPLAY_NAME = "匿名";
+
+export function isAnonymousName(name: string): boolean {
+  return name.trim() === ANONYMOUS_DISPLAY_NAME;
+}
+
 export async function getDeviceProfileName(): Promise<string | null> {
   const deviceId = getOrCreateDeviceId();
   const { data, error } = await supabase

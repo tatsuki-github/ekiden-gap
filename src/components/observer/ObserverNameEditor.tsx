@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { isAnonymousName } from "@/lib/device/profile";
 
 type ObserverNameEditorProps = {
   name: string;
@@ -15,9 +16,10 @@ export function ObserverNameEditor({
   const [value, setValue] = useState(name);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const anonymous = isAnonymousName(name);
 
   const startEdit = () => {
-    setValue(name);
+    setValue(anonymous ? "" : name);
     setError(null);
     setEditing(true);
   };
@@ -52,7 +54,7 @@ export function ObserverNameEditor({
       <div className="flex items-center justify-center gap-2 text-sm text-zinc-500">
         <span>計測者: {name}</span>
         <button type="button" onClick={startEdit} className="underline">
-          編集
+          {anonymous ? "名前を設定" : "編集"}
         </button>
       </div>
     );
@@ -72,6 +74,7 @@ export function ObserverNameEditor({
         value={value}
         onChange={(e) => setValue(e.target.value)}
         className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+        placeholder={anonymous ? "名前を入力" : undefined}
         autoFocus
       />
       {error && <p className="text-sm text-red-600">{error}</p>}
