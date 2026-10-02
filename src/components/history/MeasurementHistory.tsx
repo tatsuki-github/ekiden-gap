@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PresetChips } from "@/components/measurement/PresetChips";
 import { calculateGap, formatGapInteger } from "@/lib/measurement/gap";
 import { isActivelyMeasuring } from "@/lib/measurement/presence";
@@ -55,6 +56,9 @@ export function MeasurementHistory({
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [pendingDeleteSession, setPendingDeleteSession] =
+    useState<MeasurementSession | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [highlightedSessionId, setHighlightedSessionId] = useState<
     string | null
   >(null);
@@ -173,11 +177,18 @@ export function MeasurementHistory({
     }
   };
 
-  const deleteSession = async (session: MeasurementSession) => {
+  const requestDeleteSession = (session: MeasurementSession) => {
     if (session.observer_id !== currentObserverId) return;
-    if (!window.confirm("この計測を削除しますか？")) return;
+    setDeleteError(null);
+    setPendingDeleteSession(session);
+  };
+
+  const confirmDeleteSession = async () => {
+    const session = pendingDeleteSession;
+    if (!session || session.observer_id !== currentObserverId) return;
 
     setDeletingId(session.id);
+    setDeleteError(null);
     const { error } = await supabase
       .from("measurement_sessions")
       .delete()
@@ -186,9 +197,10 @@ export function MeasurementHistory({
     setDeletingId(null);
 
     if (error) {
-      window.alert("削除に失敗しました");
+      setDeleteError("削除に失敗しました");
       return;
     }
+    setPendingDeleteSession(null);
     onSessionDeleted(session.id);
   };
 
@@ -304,7 +316,7 @@ export function MeasurementHistory({
               <button
                 type="button"
                 disabled={deletingId === session.id}
-                onClick={() => void deleteSession(session)}
+                onClick={() => requestDeleteSession(session)}
                 className="text-sm text-red-600 underline disabled:opacity-50"
               >
                 {deletingId === session.id ? "削除中…" : "この計測を削除"}
@@ -313,6 +325,27 @@ export function MeasurementHistory({
           </div>
         );
       })}
+
+      <ConfirmDialog
+        open={pendingDeleteSession != null}
+        title="計測を削除"
+        description={
+          deleteError
+            ? deleteError
+            : "この計測を削除しますか？削除すると元に戻せません。"
+        }
+        confirmLabel="削除する"
+        confirming={
+          pendingDeleteSession != null &&
+          deletingId === pendingDeleteSession.id
+        }
+        onConfirm={() => void confirmDeleteSession()}
+        onCancel={() => {
+          if (deletingId) return;
+          setPendingDeleteSession(null);
+          setDeleteError(null);
+        }}
+      />
 
       {editingSession && editingObserver && (
         <div

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { HomeLink } from "@/components/HomeLink";
 import { TeamColorPicker } from "@/components/race/TeamColorPicker";
 import {
@@ -48,6 +49,7 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
   ]);
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -407,15 +409,6 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
   };
 
   const handleDeleteRace = async () => {
-    const raceLabel = name.trim() || "この大会";
-    if (
-      !window.confirm(
-        `「${raceLabel}」を削除しますか？\nチーム・計測記録・参加者もすべて削除され、元に戻せません。`
-      )
-    ) {
-      return;
-    }
-
     setDeleting(true);
     setError(null);
 
@@ -427,12 +420,15 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
     if (deleteError) {
       setError("大会の削除に失敗しました");
       setDeleting(false);
+      setConfirmDeleteOpen(false);
       return;
     }
 
     router.push("/");
     router.refresh();
   };
+
+  const raceLabel = name.trim() || "この大会";
 
   if (loading) {
     return (
@@ -696,12 +692,25 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
         <button
           type="button"
           disabled={submitting || deleting}
-          onClick={() => void handleDeleteRace()}
+          onClick={() => setConfirmDeleteOpen(true)}
           className="w-full rounded-lg border border-red-300 px-4 py-4 text-lg font-semibold text-red-700 disabled:opacity-50 dark:border-red-800 dark:text-red-400"
         >
           {deleting ? "削除中…" : "この大会を削除"}
         </button>
       </div>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="大会を削除"
+        description={`「${raceLabel}」を削除しますか？\nチーム・計測記録・参加者もすべて削除され、元に戻せません。`}
+        confirmLabel="削除する"
+        confirming={deleting}
+        onConfirm={() => void handleDeleteRace()}
+        onCancel={() => {
+          if (deleting) return;
+          setConfirmDeleteOpen(false);
+        }}
+      />
     </form>
   );
 }
