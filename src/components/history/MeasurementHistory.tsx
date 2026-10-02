@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PresetChips } from "@/components/measurement/PresetChips";
+import { isAdminName } from "@/lib/admin";
 import { calculateGap, formatGapInteger } from "@/lib/measurement/gap";
 import { isActivelyMeasuring } from "@/lib/measurement/presence";
 import { formatRelativeTimePast } from "@/lib/measurement/relativeTime";
@@ -20,6 +21,7 @@ type MeasurementHistoryProps = {
   observersById: Record<string, Observer>;
   teams: Team[];
   currentObserverId: string | null;
+  currentObserverName?: string | null;
   locationPresets?: string[];
   commentPresets?: string[];
   focusSessionId?: string | null;
@@ -38,6 +40,7 @@ export function MeasurementHistory({
   observersById,
   teams,
   currentObserverId,
+  currentObserverName = null,
   locationPresets = [],
   commentPresets = [],
   focusSessionId = null,
@@ -177,23 +180,41 @@ export function MeasurementHistory({
     }
   };
 
+  const isAdmin = isAdminName(currentObserverName);
+  const canDeleteSession = (session: MeasurementSession) => {
+    if (isActivelyMeasuring(session)) return false;
+    if (session.observer_id === currentObserverId) return true;
+    return isAdmin;
+  };
+
   const requestDeleteSession = (session: MeasurementSession) => {
-    if (session.observer_id !== currentObserverId) return;
+    if (!canDeleteSession(session)) return;
     setDeleteError(null);
     setPendingDeleteSession(session);
   };
 
   const confirmDeleteSession = async () => {
     const session = pendingDeleteSession;
-    if (!session || session.observer_id !== currentObserverId) return;
+    if (!session || !canDeleteSession(session)) return;
 
     setDeletingId(session.id);
     setDeleteError(null);
-    const { error } = await supabase
+
+    let query = supabase
       .from("measurement_sessions")
       .delete()
-      .eq("id", session.id)
-      .eq("observer_id", currentObserverId);
+      .eq("id", session.id);
+    // Non-admins may only delete their own sessions.
+    if (!isAdmin) {
+      if (!currentObserverId) {
+        setDeletingId(null);
+        setDeleteError("削除に失敗しました");
+        return;
+      }
+      query = query.eq("observer_id", currentObserverId);
+    }
+
+    const { error } = await query;
     setDeletingId(null);
 
     if (error) {
@@ -203,6 +224,14 @@ export function MeasurementHistory({
     setPendingDeleteSession(null);
     onSessionDeleted(session.id);
   };
+
+  const pendingDeleteObserver =
+    pendingDeleteSession != null
+      ? observersById[pendingDeleteSession.observer_id] ?? null
+      : null;
+  const pendingDeleteIsOwn =
+    pendingDeleteSession != null &&
+    pendingDeleteSession.observer_id === currentObserverId;
 
   if (displaySessions.length === 0) {
     return (
@@ -312,7 +341,7 @@ export function MeasurementHistory({
               })}
             </ul>
 
-            {isOwn && !isMeasuring && (
+            {canDeleteSession(session) && (
               <button
                 type="button"
                 disabled={deletingId === session.id}
@@ -332,7 +361,9 @@ export function MeasurementHistory({
         description={
           deleteError
             ? deleteError
-            : "この計測を削除しますか？削除すると元に戻せません。"
+            : pendingDeleteIsOwn
+              ? "この計測を削除しますか？削除すると元に戻せません。"
+              : `「${pendingDeleteObserver?.name ?? "不明"}」の計測を削除しますか？削除すると元に戻せません。`
         }
         confirmLabel="削除する"
         confirming={

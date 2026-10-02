@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { HomeLink } from "@/components/HomeLink";
 import { TeamColorPicker } from "@/components/race/TeamColorPicker";
+import { isAdminName } from "@/lib/admin";
+import { resolveDeviceProfileName } from "@/lib/device/profile";
 import {
   normalizePresetRows,
   presetIdsToDelete,
@@ -50,6 +52,7 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [canDeleteRace, setCanDeleteRace] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -67,18 +70,21 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
       }
 
       const race = raceData as Race;
-      const [{ data: teamsData }, { data: presetsData }] = await Promise.all([
-        supabase
-          .from("teams")
-          .select("*")
-          .eq("race_id", raceId)
-          .order("display_order", { ascending: true }),
-        supabase
-          .from("race_presets")
-          .select("*")
-          .eq("race_id", raceId)
-          .order("display_order", { ascending: true }),
-      ]);
+      const [{ data: teamsData }, { data: presetsData }, profileName] =
+        await Promise.all([
+          supabase
+            .from("teams")
+            .select("*")
+            .eq("race_id", raceId)
+            .order("display_order", { ascending: true }),
+          supabase
+            .from("race_presets")
+            .select("*")
+            .eq("race_id", raceId)
+            .order("display_order", { ascending: true }),
+          resolveDeviceProfileName(),
+        ]);
+      setCanDeleteRace(isAdminName(profileName));
 
       setName(race.name);
       setCategory(race.category);
@@ -409,6 +415,13 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
   };
 
   const handleDeleteRace = async () => {
+    const profileName = await resolveDeviceProfileName();
+    if (!isAdminName(profileName)) {
+      setError("大会の削除は管理者のみ実行できます");
+      setConfirmDeleteOpen(false);
+      return;
+    }
+
     setDeleting(true);
     setError(null);
 
@@ -685,32 +698,36 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
         {submitting ? "保存中…" : "変更を保存"}
       </button>
 
-      <div className="space-y-2 border-t border-zinc-200 pt-6 dark:border-zinc-700">
-        <p className="text-sm text-zinc-500">
-          大会を削除すると、チーム・計測記録・参加者もすべて消えます。
-        </p>
-        <button
-          type="button"
-          disabled={submitting || deleting}
-          onClick={() => setConfirmDeleteOpen(true)}
-          className="w-full rounded-lg border border-red-300 px-4 py-4 text-lg font-semibold text-red-700 disabled:opacity-50 dark:border-red-800 dark:text-red-400"
-        >
-          {deleting ? "削除中…" : "この大会を削除"}
-        </button>
-      </div>
+      {canDeleteRace && (
+        <>
+          <div className="space-y-2 border-t border-zinc-200 pt-6 dark:border-zinc-700">
+            <p className="text-sm text-zinc-500">
+              大会を削除すると、チーム・計測記録・参加者もすべて消えます。
+            </p>
+            <button
+              type="button"
+              disabled={submitting || deleting}
+              onClick={() => setConfirmDeleteOpen(true)}
+              className="w-full rounded-lg border border-red-300 px-4 py-4 text-lg font-semibold text-red-700 disabled:opacity-50 dark:border-red-800 dark:text-red-400"
+            >
+              {deleting ? "削除中…" : "この大会を削除"}
+            </button>
+          </div>
 
-      <ConfirmDialog
-        open={confirmDeleteOpen}
-        title="大会を削除"
-        description={`「${raceLabel}」を削除しますか？\nチーム・計測記録・参加者もすべて削除され、元に戻せません。`}
-        confirmLabel="削除する"
-        confirming={deleting}
-        onConfirm={() => void handleDeleteRace()}
-        onCancel={() => {
-          if (deleting) return;
-          setConfirmDeleteOpen(false);
-        }}
-      />
+          <ConfirmDialog
+            open={confirmDeleteOpen}
+            title="大会を削除"
+            description={`「${raceLabel}」を削除しますか？\nチーム・計測記録・参加者もすべて削除され、元に戻せません。`}
+            confirmLabel="削除する"
+            confirming={deleting}
+            onConfirm={() => void handleDeleteRace()}
+            onCancel={() => {
+              if (deleting) return;
+              setConfirmDeleteOpen(false);
+            }}
+          />
+        </>
+      )}
     </form>
   );
 }

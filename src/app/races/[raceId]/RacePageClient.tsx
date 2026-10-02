@@ -466,6 +466,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           observersById={realtime.observersById}
           teams={teams}
           currentObserverId={observerId}
+          currentObserverName={observerName}
           locationPresets={locationPresets}
           commentPresets={commentPresets}
           focusSessionId={focusSessionId}
