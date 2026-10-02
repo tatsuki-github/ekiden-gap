@@ -20,7 +20,7 @@ type MeasurementHistoryProps = {
   currentObserverId: string | null;
   locationPresets?: string[];
   commentPresets?: string[];
-  onObserverRenamed: (observerId: string, name: string) => void;
+  onUserRenamed: (name: string) => Promise<void>;
   onSessionUpdated: (
     sessionId: string,
     patch: { location_memo: string | null; comment: string | null }
@@ -44,7 +44,7 @@ export function MeasurementHistory({
   currentObserverId,
   locationPresets = [],
   commentPresets = [],
-  onObserverRenamed,
+  onUserRenamed,
   onSessionUpdated,
   onSessionDeleted,
 }: MeasurementHistoryProps) {
@@ -104,31 +104,30 @@ export function MeasurementHistory({
     const memoValue = trimmedMemo.length > 0 ? trimmedMemo : null;
     const commentValue = trimmedComment.length > 0 ? trimmedComment : null;
 
-    const [observerRes, sessionRes] = await Promise.all([
-      supabase
-        .from("observers")
-        .update({ name: trimmedName })
-        .eq("id", session.observer_id),
-      supabase
+    try {
+      await onUserRenamed(trimmedName);
+      const { error: sessionError } = await supabase
         .from("measurement_sessions")
         .update({ location_memo: memoValue, comment: commentValue })
         .eq("id", session.id)
-        .eq("observer_id", currentObserverId),
-    ]);
+        .eq("observer_id", currentObserverId);
 
-    setSaving(false);
+      if (sessionError) {
+        setEditError("保存に失敗しました");
+        setSaving(false);
+        return;
+      }
 
-    if (observerRes.error || sessionRes.error) {
+      onSessionUpdated(session.id, {
+        location_memo: memoValue,
+        comment: commentValue,
+      });
+      setEditingSessionId(null);
+    } catch {
       setEditError("保存に失敗しました");
-      return;
+    } finally {
+      setSaving(false);
     }
-
-    onObserverRenamed(session.observer_id, trimmedName);
-    onSessionUpdated(session.id, {
-      location_memo: memoValue,
-      comment: commentValue,
-    });
-    setEditingSessionId(null);
   };
 
   const deleteSession = async (session: MeasurementSession) => {

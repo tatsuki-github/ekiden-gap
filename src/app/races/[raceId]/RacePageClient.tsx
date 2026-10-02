@@ -14,6 +14,11 @@ import {
   findObserverForDevice,
 } from "@/lib/device/bindObserver";
 import { getOrCreateDeviceId } from "@/lib/device/id";
+import {
+  renameDeviceUser,
+  resolveDeviceProfileName,
+  saveDeviceProfileName,
+} from "@/lib/device/profile";
 import { supabase } from "@/lib/supabase/client";
 import type { Observer, Race, RacePreset, Team } from "@/types/database";
 
@@ -74,13 +79,16 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
 
   const handleJoinNew = useCallback(
     async (name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) throw new Error("Name is required");
+
       const id = crypto.randomUUID();
       const { data, error } = await supabase
         .from("observers")
         .insert({
           id,
           race_id: raceId,
-          name,
+          name: trimmed,
         })
         .select("*")
         .single();
@@ -88,7 +96,10 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       if (error || !data) throw error ?? new Error("Failed to create observer");
 
       const created = data as Observer;
-      await bindDeviceToObserver(raceId, created.id);
+      await Promise.all([
+        bindDeviceToObserver(raceId, created.id),
+        saveDeviceProfileName(trimmed),
+      ]);
 
       setObservers((prev) => {
         if (prev.some((o) => o.id === created.id)) return prev;
@@ -116,13 +127,39 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       if (error || !data) throw error ?? new Error("Observer not found");
 
       const confirmed = data as Observer;
-      await bindDeviceToObserver(raceId, confirmed.id);
+      await Promise.all([
+        bindDeviceToObserver(raceId, confirmed.id),
+        saveDeviceProfileName(confirmed.name),
+      ]);
       const memo = await latestLocationMemo(raceId, confirmed.id);
       setLocationMemo(memo);
       setComment("");
       applyJoinedObserver(confirmed);
     },
     [raceId, applyJoinedObserver]
+  );
+
+  const handleRenameUser = useCallback(
+    async (name: string) => {
+      const observerIds = await renameDeviceUser(name);
+      setObserverName(name);
+      setObservers((prev) =>
+        prev
+          .map((o) =>
+            observerIds.includes(o.id) || o.id === observerId
+              ? { ...o, name }
+              : o
+          )
+          .sort((a, b) => a.name.localeCompare(b.name, "ja"))
+      );
+      for (const id of observerIds) {
+        realtime.renameObserverLocally(id, name);
+      }
+      if (observerId && !observerIds.includes(observerId)) {
+        realtime.renameObserverLocally(observerId, name);
+      }
+    },
+    [observerId, realtime]
   );
 
   const measurement = useMeasurement({
@@ -170,6 +207,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         { data: observersData },
         { data: presetsData },
         knownObserver,
+        profileName,
       ] = await Promise.all([
         supabase
           .from("teams")
@@ -187,6 +225,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           .eq("race_id", raceId)
           .order("display_order", { ascending: true }),
         findObserverForDevice(raceId),
+        resolveDeviceProfileName(),
       ]);
 
       setRace(raceData as Race);
@@ -200,11 +239,40 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       setCommentPresets(comments);
 
       if (knownObserver) {
-        await bindDeviceToObserver(raceId, knownObserver.id);
+        await Promise.all([
+          bindDeviceToObserver(raceId, knownObserver.id),
+          saveDeviceProfileName(knownObserver.name),
+        ]);
         const memo = await latestLocationMemo(raceId, knownObserver.id);
         setLocationMemo(memo);
         setComment("");
         applyJoinedObserver(knownObserver);
+      } else if (profileName) {
+        // Reuse the user's global name — no need to ask again for another race.
+        const id = crypto.randomUUID();
+        const { data: createdData, error: createError } = await supabase
+          .from("observers")
+          .insert({
+            id,
+            race_id: raceId,
+            name: profileName,
+          })
+          .select("*")
+          .single();
+
+        if (!createError && createdData) {
+          const created = createdData as Observer;
+          await bindDeviceToObserver(raceId, created.id);
+          setObservers((prev) => {
+            if (prev.some((o) => o.id === created.id)) return prev;
+            return [...prev, created].sort((a, b) =>
+              a.name.localeCompare(b.name, "ja")
+            );
+          });
+          setLocationMemo("");
+          setComment("");
+          applyJoinedObserver(created);
+        }
       }
 
       setLoading(false);
@@ -378,17 +446,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             currentObserverId={observerId}
             locationPresets={locationPresets}
             commentPresets={commentPresets}
-            onObserverRenamed={(id, name) => {
-              realtime.renameObserverLocally(id, name);
-              setObservers((prev) =>
-                prev
-                  .map((o) => (o.id === id ? { ...o, name } : o))
-                  .sort((a, b) => a.name.localeCompare(b.name, "ja"))
-              );
-              if (id === observerId) {
-                setObserverName(name);
-              }
-            }}
+            onUserRenamed={handleRenameUser}
             onSessionUpdated={(sessionId, patch) => {
               realtime.updateSessionLocally(sessionId, patch);
 
@@ -412,17 +470,8 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       {observerId && observerName && (
         <div className="mt-8">
           <ObserverNameEditor
-            observerId={observerId}
             name={observerName}
-            onRenamed={(name) => {
-              setObserverName(name);
-              realtime.renameObserverLocally(observerId, name);
-              setObservers((prev) =>
-                prev
-                  .map((o) => (o.id === observerId ? { ...o, name } : o))
-                  .sort((a, b) => a.name.localeCompare(b.name, "ja"))
-              );
-            }}
+            onRename={handleRenameUser}
           />
         </div>
       )}

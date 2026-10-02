@@ -1,18 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { supabase } from "@/lib/supabase/client";
 
 type ObserverNameEditorProps = {
-  observerId: string;
   name: string;
-  onRenamed: (name: string) => void;
+  onRename: (name: string) => Promise<void>;
 };
 
 export function ObserverNameEditor({
-  observerId,
   name,
-  onRenamed,
+  onRename,
 }: ObserverNameEditorProps) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(name);
@@ -40,31 +37,21 @@ export function ObserverNameEditor({
     setSaving(true);
     setError(null);
 
-    const { error: updateError } = await supabase
-      .from("observers")
-      .update({ name: trimmed })
-      .eq("id", observerId);
-
-    setSaving(false);
-
-    if (updateError) {
+    try {
+      await onRename(trimmed);
+      setEditing(false);
+    } catch {
       setError("保存に失敗しました");
-      return;
+    } finally {
+      setSaving(false);
     }
-
-    onRenamed(trimmed);
-    setEditing(false);
   };
 
   if (!editing) {
     return (
       <div className="flex items-center justify-center gap-2 text-sm text-zinc-500">
         <span>計測者: {name}</span>
-        <button
-          type="button"
-          onClick={startEdit}
-          className="underline"
-        >
+        <button type="button" onClick={startEdit} className="underline">
           編集
         </button>
       </div>
@@ -76,6 +63,9 @@ export function ObserverNameEditor({
       <label className="block text-sm font-medium" htmlFor="observer-name-edit">
         計測者名
       </label>
+      <p className="text-xs text-zinc-500">
+        この端末の名前です。どの大会でも同じ名前が使われます
+      </p>
       <input
         id="observer-name-edit"
         type="text"

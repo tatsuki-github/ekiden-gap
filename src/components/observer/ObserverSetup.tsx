@@ -122,7 +122,7 @@ export function ObserverSetup({
           autoFocus
         />
         <p className="text-xs text-zinc-500">
-          この端末で前回参加していれば、自動的に同じ計測者で再開します
+          一度入力すれば、他の大会でも同じ名前で参加できます
         </p>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}

@@ -46,6 +46,13 @@ export type DeviceObserver = {
   created_at: string;
 };
 
+export type DeviceProfile = {
+  device_id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+};
+
 export type MeasurementSession = {
   id: string;
   race_id: string;
