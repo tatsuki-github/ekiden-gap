@@ -11,33 +11,39 @@ type HelpStep = {
 
 const STEPS: HelpStep[] = [
   {
-    title: "1. 名前を入れて参加",
+    title: "1. 大会を選ぶ",
+    body: "ホーム画面の一覧から、参加する大会の「参加する」を押します。新しい大会を作る場合は「大会を作成」から進めます。",
+    imageSrc: "/help/01-races.png",
+    imageAlt: "大会一覧の画面",
+  },
+  {
+    title: "2. 名前を入れて参加",
     body: "計測者名を入力して「参加する」を押します。名前を決めなくてよいときは「匿名で参加」でも大丈夫です。あとから名前は変えられます。",
-    imageSrc: "/help/01-join.png",
+    imageSrc: "/help/02-join.png",
     imageAlt: "参加情報の入力画面",
   },
   {
-    title: "2. 地点を選ぶ",
+    title: "3. 地点を選ぶ",
     body: "計測タブで、いま見ている場所（A地点・ゴールなど）を先に選びます。地点を選ばないとチームをタップできません。",
-    imageSrc: "/help/02-location.png",
+    imageSrc: "/help/03-location.png",
     imageAlt: "地点選択画面",
   },
   {
-    title: "3. 通過したらチームをタップ",
+    title: "4. 通過したらチームをタップ",
     body: "選手が目の前を通過したら、そのチームのボタンをすぐタップします。最初にタップしたチームが基準（0秒）になります。",
-    imageSrc: "/help/03-ready.png",
+    imageSrc: "/help/04-ready.png",
     imageAlt: "チームタップ前の計測画面",
   },
   {
-    title: "4. 続けて計測して終了",
+    title: "5. 続けて計測して終了",
     body: "次に通過したチームも同じようにタップします。取り消しや計測終了は画面上部のボタンから。終わったら「計測終了」を押します。",
-    imageSrc: "/help/04-measuring.png",
+    imageSrc: "/help/05-measuring.png",
     imageAlt: "計測中の画面",
   },
   {
-    title: "5. 表示タブでみんなの結果を見る",
+    title: "6. 表示タブでみんなの結果を見る",
     body: "「表示」タブでは、各地点のタイム差が一覧で見られます。自分や他の人の計測もリアルタイムで更新されます。",
-    imageSrc: "/help/05-display.png",
+    imageSrc: "/help/06-display.png",
     imageAlt: "表示タブの計測一覧",
   },
 ];
@@ -71,7 +77,7 @@ export function HelpGuideDialog({ open, onClose }: HelpGuideDialogProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-3 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
       role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -81,14 +87,14 @@ export function HelpGuideDialog({ open, onClose }: HelpGuideDialogProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl dark:bg-zinc-900"
+        className="flex max-h-[min(88dvh,calc(100dvh-2rem))] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl dark:bg-zinc-900"
       >
-        <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-700">
-          <div className="min-w-0">
-            <h2 id={titleId} className="text-lg font-bold">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-700">
+          <div className="min-w-0 pt-0.5">
+            <h2 id={titleId} className="text-lg font-bold leading-tight">
               使い方
             </h2>
-            <p className="text-xs text-zinc-500">
+            <p className="mt-1 text-xs leading-snug text-zinc-500">
               駅伝の通過タイム差を、みんなで共有するアプリです
             </p>
           </div>
@@ -103,7 +109,7 @@ export function HelpGuideDialog({ open, onClose }: HelpGuideDialogProps) {
           </button>
         </div>
 
-        <div className="space-y-6 overflow-y-auto px-4 py-4">
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 py-4">
           <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
             コース脇で選手が通過した瞬間にチーム名をタップするだけで、先頭との秒差が記録されます。難しい設定は不要です。
           </p>
@@ -137,7 +143,7 @@ export function HelpGuideDialog({ open, onClose }: HelpGuideDialogProps) {
           </section>
         </div>
 
-        <div className="border-t border-zinc-200 p-3 dark:border-zinc-700">
+        <div className="shrink-0 border-t border-zinc-200 p-3 dark:border-zinc-700">
           <button
             type="button"
             onClick={onClose}
