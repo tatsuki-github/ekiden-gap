@@ -3,7 +3,11 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { HomeLink } from "@/components/HomeLink";
-import { TEAM_COLOR_OPTIONS, teamCardBackgroundStyle } from "@/lib/teams/colors";
+import {
+  TEAM_COLOR_OPTIONS,
+  colorLuminance,
+  teamCardBackgroundStyle,
+} from "@/lib/teams/colors";
 import { supabase } from "@/lib/supabase/client";
 import type { Race, RaceCategory, Team } from "@/types/database";
 
@@ -380,11 +384,13 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
               <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
                 メインカラー
               </p>
-              <div className="grid grid-cols-6 gap-2 sm:grid-cols-9">
+              <div className="grid grid-cols-10 gap-1.5">
                 {TEAM_COLOR_OPTIONS.map((option) => {
                   const selected =
                     (option.value == null && team.color == null) ||
                     option.value === team.color;
+                  const darkSwatch =
+                    option.value != null && colorLuminance(option.value) <= 0.25;
                   return (
                     <button
                       key={`main-${option.value ?? "none"}-${option.label}`}
@@ -393,17 +399,16 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
                       title={option.label}
                       aria-label={`メイン色: ${option.label}`}
                       aria-pressed={selected}
-                      className={`h-8 w-8 justify-self-center rounded-full border-2 ${
+                      className={`h-7 w-7 justify-self-center rounded-full border-2 ${
                         selected
                           ? "border-zinc-900 ring-2 ring-zinc-900/30 dark:border-zinc-100 dark:ring-zinc-100/30"
                           : "border-zinc-300 dark:border-zinc-600"
                       }`}
                       style={{
                         backgroundColor: option.swatch,
-                        boxShadow:
-                          option.value === "#18181b"
-                            ? "inset 0 0 0 1px rgba(255,255,255,0.35)"
-                            : undefined,
+                        boxShadow: darkSwatch
+                          ? "inset 0 0 0 1px rgba(255,255,255,0.35)"
+                          : undefined,
                       }}
                     />
                   );
@@ -416,11 +421,13 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
                 アクセントカラー
                 <span className="ml-1 font-normal text-zinc-500">（任意）</span>
               </p>
-              <div className="grid grid-cols-6 gap-2 sm:grid-cols-9">
+              <div className="grid grid-cols-10 gap-1.5">
                 {TEAM_COLOR_OPTIONS.map((option) => {
                   const selected =
                     (option.value == null && team.accentColor == null) ||
                     option.value === team.accentColor;
+                  const darkSwatch =
+                    option.value != null && colorLuminance(option.value) <= 0.25;
                   return (
                     <button
                       key={`accent-${option.value ?? "none"}-${option.label}`}
@@ -429,17 +436,16 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
                       title={option.label}
                       aria-label={`アクセント色: ${option.label}`}
                       aria-pressed={selected}
-                      className={`h-8 w-8 justify-self-center rounded-full border-2 disabled:opacity-30 ${
+                      className={`h-7 w-7 justify-self-center rounded-full border-2 disabled:opacity-30 ${
                         selected
                           ? "border-zinc-900 ring-2 ring-zinc-900/30 dark:border-zinc-100 dark:ring-zinc-100/30"
                           : "border-zinc-300 dark:border-zinc-600"
                       }`}
                       style={{
                         backgroundColor: option.swatch,
-                        boxShadow:
-                          option.value === "#18181b"
-                            ? "inset 0 0 0 1px rgba(255,255,255,0.35)"
-                            : undefined,
+                        boxShadow: darkSwatch
+                          ? "inset 0 0 0 1px rgba(255,255,255,0.35)"
+                          : undefined,
                       }}
                     />
                   );
