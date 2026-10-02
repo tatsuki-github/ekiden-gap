@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { rememberRace } from "@/lib/races/recent";
 import { supabase } from "@/lib/supabase/client";
 import type { RaceCategory } from "@/types/database";
 
@@ -69,12 +68,6 @@ export function CreateRaceForm() {
       setSubmitting(false);
       return;
     }
-
-    rememberRace({
-      id: race.id,
-      name: race.name,
-      category: race.category,
-    });
 
     router.push(`/races/${race.id}`);
   };

@@ -9,7 +9,6 @@ import { ObserverNameEditor } from "@/components/observer/ObserverNameEditor";
 import { ObserverSetup } from "@/components/observer/ObserverSetup";
 import { useMeasurement } from "@/hooks/useMeasurement";
 import { useRaceRealtime } from "@/hooks/useRaceRealtime";
-import { rememberRace } from "@/lib/races/recent";
 import { supabase } from "@/lib/supabase/client";
 import type { Observer, Race, Team } from "@/types/database";
 
@@ -17,19 +16,20 @@ type RacePageClientProps = {
   raceId: string;
 };
 
-function storageKeys(raceId: string) {
-  return {
-    id: `ekiden:${raceId}:observerId`,
-    name: `ekiden:${raceId}:observerName`,
-    memo: `ekiden:${raceId}:locationMemo`,
-    comment: `ekiden:${raceId}:comment`,
-  };
-}
+async function latestLocationMemo(
+  raceId: string,
+  observerId: string
+): Promise<string> {
+  const { data } = await supabase
+    .from("measurement_sessions")
+    .select("location_memo")
+    .eq("race_id", raceId)
+    .eq("observer_id", observerId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
 
-function persistObserver(raceId: string, observer: Observer) {
-  const keys = storageKeys(raceId);
-  localStorage.setItem(keys.id, observer.id);
-  localStorage.setItem(keys.name, observer.name);
+  return (data?.location_memo as string | null | undefined)?.trim() ?? "";
 }
 
 export function RacePageClient({ raceId }: RacePageClientProps) {
@@ -46,15 +46,11 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
 
   const realtime = useRaceRealtime(raceId);
 
-  const applyJoinedObserver = useCallback(
-    (observer: Observer) => {
-      persistObserver(raceId, observer);
-      setObserverId(observer.id);
-      setObserverName(observer.name);
-      setJoined(true);
-    },
-    [raceId]
-  );
+  const applyJoinedObserver = useCallback((observer: Observer) => {
+    setObserverId(observer.id);
+    setObserverName(observer.name);
+    setJoined(true);
+  }, []);
 
   const handleJoinNew = useCallback(
     async (name: string) => {
@@ -79,9 +75,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         );
       });
 
-      const keys = storageKeys(raceId);
-      localStorage.setItem(keys.memo, "");
-      localStorage.setItem(keys.comment, "");
       setLocationMemo("");
       setComment("");
       applyJoinedObserver(created);
@@ -101,9 +94,9 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       if (error || !data) throw error ?? new Error("Observer not found");
 
       const confirmed = data as Observer;
-      const keys = storageKeys(raceId);
-      setLocationMemo(localStorage.getItem(keys.memo) ?? "");
-      setComment(localStorage.getItem(keys.comment) ?? "");
+      const memo = await latestLocationMemo(raceId, confirmed.id);
+      setLocationMemo(memo);
+      setComment("");
       applyJoinedObserver(confirmed);
     },
     [raceId, applyJoinedObserver]
@@ -119,19 +112,17 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   const handleLocationMemoChange = useCallback(
     (value: string) => {
       setLocationMemo(value);
-      localStorage.setItem(storageKeys(raceId).memo, value);
       void measurement.syncLocationMemo(value);
     },
-    [raceId, measurement.syncLocationMemo]
+    [measurement.syncLocationMemo]
   );
 
   const handleCommentChange = useCallback(
     (value: string) => {
       setComment(value);
-      localStorage.setItem(storageKeys(raceId).comment, value);
       void measurement.syncComment(value);
     },
-    [raceId, measurement.syncComment]
+    [measurement.syncComment]
   );
 
   useEffect(() => {
@@ -163,34 +154,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
 
       setRace(raceData as Race);
       setTeams((teamsData ?? []) as Team[]);
-      const loadedObservers = (observersData ?? []) as Observer[];
-      setObservers(loadedObservers);
-      rememberRace({
-        id: raceData.id,
-        name: raceData.name,
-        category: raceData.category,
-      });
-
-      const keys = storageKeys(raceId);
-      const storedId = localStorage.getItem(keys.id);
-      const storedMemo = localStorage.getItem(keys.memo) ?? "";
-      const storedComment = localStorage.getItem(keys.comment) ?? "";
-
-      if (storedId) {
-        const fromDb = loadedObservers.find((o) => o.id === storedId);
-        if (fromDb) {
-          setObserverId(fromDb.id);
-          setObserverName(fromDb.name);
-          localStorage.setItem(keys.name, fromDb.name);
-          setLocationMemo(storedMemo);
-          setComment(storedComment);
-          setJoined(true);
-        } else {
-          localStorage.removeItem(keys.id);
-          localStorage.removeItem(keys.name);
-        }
-      }
-
+      setObservers((observersData ?? []) as Observer[]);
       setLoading(false);
     }
 
@@ -291,7 +255,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         onStartNew={() => {
           void measurement.startNew();
           setComment("");
-          localStorage.setItem(storageKeys(raceId).comment, "");
         }}
         onRetrySync={(recordId) => {
           void measurement.retrySync(recordId);
@@ -314,11 +277,27 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           );
           if (id === observerId) {
             setObserverName(name);
-            localStorage.setItem(storageKeys(raceId).name, name);
           }
         }}
         onSessionUpdated={(sessionId, patch) => {
           realtime.updateSessionLocally(sessionId, patch);
+
+          // Keep the measurement panel in sync with history edits (DB is source of truth).
+          // - While viewing this completed session: update both memo and comment.
+          // - While idle: update memo so the next run starts at the corrected place.
+          // - While actively measuring: leave the draft alone.
+          const isViewingThisCompleted =
+            measurement.isCompletedView &&
+            measurement.session?.id === sessionId;
+          const isIdle =
+            !measurement.session && !measurement.isCompletedView;
+
+          if (!isViewingThisCompleted && !isIdle) return;
+
+          setLocationMemo(patch.location_memo ?? "");
+          if (isViewingThisCompleted) {
+            setComment(patch.comment ?? "");
+          }
         }}
         onSessionDeleted={(sessionId) => {
           realtime.removeSessionLocally(sessionId);
@@ -329,7 +308,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         <div className="mt-8">
           <ObserverNameEditor
             observerId={observerId}
-            raceId={raceId}
             name={observerName}
             onRenamed={(name) => {
               setObserverName(name);

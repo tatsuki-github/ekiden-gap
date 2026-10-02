@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { HomeLink } from "@/components/HomeLink";
-import { updateRememberedRace } from "@/lib/races/recent";
 import { TEAM_COLOR_OPTIONS, teamCardBackgroundStyle } from "@/lib/teams/colors";
 import { supabase } from "@/lib/supabase/client";
 import type { Race, RaceCategory, Team } from "@/types/database";
@@ -228,12 +227,6 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
         return;
       }
     }
-
-    updateRememberedRace({
-      id: raceId,
-      name: trimmedName,
-      category,
-    });
 
     router.push(`/races/${raceId}`);
     router.refresh();
