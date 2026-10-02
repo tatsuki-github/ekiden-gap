@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { PresetChips } from "@/components/measurement/PresetChips";
 import { calculateGap, formatGapInteger } from "@/lib/measurement/gap";
 import { isActivelyMeasuring } from "@/lib/measurement/presence";
@@ -46,6 +46,8 @@ export function MeasurementHistory({
   onSessionDeleted,
 }: MeasurementHistoryProps) {
   const teamMap = Object.fromEntries(teams.map((t) => [t.id, t]));
+  const editTitleId = useId();
+  const closeRef = useRef<HTMLButtonElement>(null);
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editMemo, setEditMemo] = useState("");
@@ -62,6 +64,17 @@ export function MeasurementHistory({
     const records = recordsBySession[s.id] ?? [];
     return records.length > 0;
   });
+
+  const editingSession =
+    editingSessionId == null
+      ? null
+      : displaySessions.find((s) => s.id === editingSessionId) ?? null;
+  const editingObserver = editingSession
+    ? observersById[editingSession.observer_id] ?? null
+    : null;
+  const editTitle = editingSession?.comment?.trim()
+    ? "計測を編集"
+    : "コメントを追加";
 
   useEffect(() => {
     if (!focusSessionId) return;
@@ -84,16 +97,25 @@ export function MeasurementHistory({
     }, 2500);
   }, [focusSessionId, displaySessions, onFocusHandled]);
 
-  if (displaySessions.length === 0) {
-    return (
-      <section className="space-y-2">
-        <h2 className="text-base font-semibold text-zinc-700 dark:text-zinc-200">
-          計測一覧
-        </h2>
-        <p className="text-sm text-zinc-500">まだ計測がありません</p>
-      </section>
-    );
-  }
+  useEffect(() => {
+    if (!editingSessionId) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !saving) {
+        setEditingSessionId(null);
+        setEditError(null);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeRef.current?.focus();
+
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [editingSessionId, saving]);
 
   const startEdit = (session: MeasurementSession, observer: Observer) => {
     setEditingSessionId(session.id);
@@ -104,6 +126,7 @@ export function MeasurementHistory({
   };
 
   const cancelEdit = () => {
+    if (saving) return;
     setEditingSessionId(null);
     setEditError(null);
   };
@@ -171,6 +194,17 @@ export function MeasurementHistory({
     onSessionDeleted(session.id);
   };
 
+  if (displaySessions.length === 0) {
+    return (
+      <section className="space-y-2">
+        <h2 className="text-base font-semibold text-zinc-700 dark:text-zinc-200">
+          計測一覧
+        </h2>
+        <p className="text-sm text-zinc-500">まだ計測がありません</p>
+      </section>
+    );
+  }
+
   return (
     <section className="space-y-4">
       <h2 className="text-base font-semibold text-zinc-700 dark:text-zinc-200">
@@ -188,8 +222,6 @@ export function MeasurementHistory({
         const isMeasuring = isActivelyMeasuring(session);
         const placeLabel =
           session.location_memo?.trim() || observer?.name || "不明";
-        const isEditing = editingSessionId === session.id;
-
         const isFocused = highlightedSessionId === session.id;
 
         return (
@@ -206,136 +238,48 @@ export function MeasurementHistory({
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
-                {isEditing && observer ? (
-                  <div className="space-y-3">
-                    <div className="space-y-1">
-                      <label
-                        className="block text-xs font-medium text-zinc-500"
-                        htmlFor={`edit-name-${session.id}`}
-                      >
-                        名前
-                      </label>
-                      <input
-                        id={`edit-name-${session.id}`}
-                        type="text"
-                        value={editName}
-                        onChange={(e) => setEditName(e.target.value)}
-                        className="w-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-base dark:border-zinc-600 dark:bg-zinc-900"
-                        autoFocus
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label
-                        className="block text-xs font-medium text-zinc-500"
-                        htmlFor={`edit-memo-${session.id}`}
-                      >
-                        地点
-                      </label>
-                      <PresetChips
-                        options={locationPresets}
-                        value={editMemo}
-                        onSelect={setEditMemo}
-                      />
-                      <input
-                        id={`edit-memo-${session.id}`}
-                        type="text"
-                        value={editMemo}
-                        onChange={(e) => setEditMemo(e.target.value)}
-                        className="w-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-base dark:border-zinc-600 dark:bg-zinc-900"
-                        placeholder="例: A地点 / D地点"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label
-                        className="block text-xs font-medium text-zinc-500"
-                        htmlFor={`edit-comment-${session.id}`}
-                      >
-                        コメント
-                      </label>
-                      <PresetChips
-                        options={commentPresets}
-                        value={editComment}
-                        onSelect={setEditComment}
-                      />
-                      <textarea
-                        id={`edit-comment-${session.id}`}
-                        value={editComment}
-                        onChange={(e) => setEditComment(e.target.value)}
-                        rows={2}
-                        className="w-full resize-y rounded border border-zinc-300 bg-white px-2 py-1.5 text-base dark:border-zinc-600 dark:bg-zinc-900"
-                        placeholder="例: 向かい風強め / 集団が団子"
-                      />
-                    </div>
-                    {editError && (
-                      <p className="text-sm text-red-600">{editError}</p>
-                    )}
-                    <div className="flex gap-2 pt-1">
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => void saveEdit(session)}
-                        className="flex-1 rounded-lg bg-zinc-900 px-3 py-3 text-sm font-semibold text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-                      >
-                        {saving ? "保存中…" : "変更を保存"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={cancelEdit}
-                        className="flex-1 rounded-lg border border-zinc-400 px-3 py-3 text-sm font-medium text-zinc-700 dark:border-zinc-500 dark:text-zinc-200"
-                      >
-                        取消
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {isMeasuring && (
-                        <span className="inline-flex items-center rounded bg-amber-500 px-2 py-0.5 text-xs font-bold tracking-wide text-white dark:bg-amber-400 dark:text-amber-950">
-                          計測中
-                        </span>
-                      )}
-                      <p className="font-medium">
-                        📍 {placeLabel}
-                        {isOwn ? "（自分）" : ""}
-                      </p>
-                    </div>
-                    <p className="text-sm text-zinc-500">
-                      {observer?.name ?? "不明"}
-                      {observer && isOwn && !isMeasuring && (
-                        <button
-                          type="button"
-                          onClick={() => startEdit(session, observer)}
-                          className="ml-2 text-sm font-normal text-zinc-500 underline"
-                        >
-                          {session.comment?.trim()
-                            ? "計測を編集"
-                            : "コメントを追加"}
-                        </button>
-                      )}
-                    </p>
-                    {session.comment?.trim() && (
-                      <p className="mt-1 whitespace-pre-wrap text-sm text-zinc-600 dark:text-zinc-300">
-                        💬 {session.comment.trim()}
-                      </p>
-                    )}
-                  </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {isMeasuring && (
+                    <span className="inline-flex items-center rounded bg-amber-500 px-2 py-0.5 text-xs font-bold tracking-wide text-white dark:bg-amber-400 dark:text-amber-950">
+                      計測中
+                    </span>
+                  )}
+                  <p className="font-medium">
+                    📍 {placeLabel}
+                    {isOwn ? "（自分）" : ""}
+                  </p>
+                </div>
+                <p className="text-sm text-zinc-500">
+                  {observer?.name ?? "不明"}
+                  {observer && isOwn && !isMeasuring && (
+                    <button
+                      type="button"
+                      onClick={() => startEdit(session, observer)}
+                      className="ml-2 text-sm font-normal text-zinc-500 underline"
+                    >
+                      {session.comment?.trim()
+                        ? "コメントを編集"
+                        : "コメントを追加"}
+                    </button>
+                  )}
+                </p>
+                {session.comment?.trim() && (
+                  <p className="mt-1 whitespace-pre-wrap text-sm text-zinc-600 dark:text-zinc-300">
+                    💬 {session.comment.trim()}
+                  </p>
                 )}
               </div>
-              {!isEditing && (
-                <p
-                  className={
-                    isMeasuring
-                      ? "shrink-0 text-sm font-semibold text-amber-700 dark:text-amber-300"
-                      : "shrink-0 text-sm text-zinc-500"
-                  }
-                >
-                  {isMeasuring
-                    ? `${records.length}チーム`
-                    : formatRelativeTimePast(session.created_at)}
-                </p>
-              )}
+              <p
+                className={
+                  isMeasuring
+                    ? "shrink-0 text-sm font-semibold text-amber-700 dark:text-amber-300"
+                    : "shrink-0 text-sm text-zinc-500"
+                }
+              >
+                {isMeasuring
+                  ? `${records.length}チーム`
+                  : formatRelativeTimePast(session.created_at)}
+              </p>
             </div>
 
             <ul className="space-y-1">
@@ -360,7 +304,7 @@ export function MeasurementHistory({
               })}
             </ul>
 
-            {isOwn && !isEditing && !isMeasuring && (
+            {isOwn && !isMeasuring && (
               <button
                 type="button"
                 disabled={deletingId === session.id}
@@ -373,6 +317,122 @@ export function MeasurementHistory({
           </div>
         );
       })}
+
+      {editingSession && editingObserver && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) cancelEdit();
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={editTitleId}
+            className="max-h-[85vh] w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-4 shadow-xl dark:bg-zinc-900"
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2
+                id={editTitleId}
+                className="text-base font-semibold text-zinc-900 dark:text-zinc-100"
+              >
+                {editTitle}
+              </h2>
+              <button
+                ref={closeRef}
+                type="button"
+                disabled={saving}
+                onClick={cancelEdit}
+                className="rounded-lg px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              >
+                閉じる
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <label
+                  className="block text-xs font-medium text-zinc-500"
+                  htmlFor={`edit-name-${editingSession.id}`}
+                >
+                  名前
+                </label>
+                <input
+                  id={`edit-name-${editingSession.id}`}
+                  type="text"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-base dark:border-zinc-600 dark:bg-zinc-950"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <p className="block text-xs font-medium text-zinc-500">地点</p>
+                <PresetChips
+                  options={locationPresets}
+                  value={editMemo}
+                  onSelect={setEditMemo}
+                />
+                <input
+                  id={`edit-memo-${editingSession.id}`}
+                  type="text"
+                  value={editMemo}
+                  onChange={(e) => setEditMemo(e.target.value)}
+                  className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-base dark:border-zinc-600 dark:bg-zinc-950"
+                  placeholder="例: A地点 / D地点"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  className="block text-xs font-medium text-zinc-500"
+                  htmlFor={`edit-comment-${editingSession.id}`}
+                >
+                  コメント
+                </label>
+                <PresetChips
+                  options={commentPresets}
+                  value={editComment}
+                  onSelect={setEditComment}
+                />
+                <textarea
+                  id={`edit-comment-${editingSession.id}`}
+                  value={editComment}
+                  onChange={(e) => setEditComment(e.target.value)}
+                  rows={3}
+                  className="w-full resize-y rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-base dark:border-zinc-600 dark:bg-zinc-950"
+                  placeholder="例: 向かい風強め / 集団が団子"
+                  autoFocus
+                />
+              </div>
+
+              {editError && (
+                <p className="text-sm text-red-600">{editError}</p>
+              )}
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void saveEdit(editingSession)}
+                  className="flex-1 rounded-lg bg-zinc-900 px-3 py-3 text-sm font-semibold text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+                >
+                  {saving ? "保存中…" : "変更を保存"}
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={cancelEdit}
+                  className="flex-1 rounded-lg border border-zinc-400 px-3 py-3 text-sm font-medium text-zinc-700 dark:border-zinc-500 dark:text-zinc-200"
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
