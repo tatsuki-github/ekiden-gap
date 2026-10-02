@@ -607,15 +607,13 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
               className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
               placeholder={`地点 ${index + 1}（例: A地点）`}
             />
-            {locations.length > 1 && (
-              <button
-                type="button"
-                onClick={() => removePreset("location", index)}
-                className="shrink-0 rounded-lg border border-zinc-300 px-3 text-sm text-zinc-600 dark:border-zinc-600"
-              >
-                削除
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => removePreset("location", index)}
+              className="shrink-0 rounded-lg border border-zinc-300 px-3 text-sm text-zinc-600 dark:border-zinc-600"
+            >
+              削除
+            </button>
           </div>
         ))}
         <button
@@ -663,15 +661,13 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
               className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
               placeholder={`コメント ${index + 1}（例: 集団が団子）`}
             />
-            {comments.length > 1 && (
-              <button
-                type="button"
-                onClick={() => removePreset("comment", index)}
-                className="shrink-0 rounded-lg border border-zinc-300 px-3 text-sm text-zinc-600 dark:border-zinc-600"
-              >
-                削除
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => removePreset("comment", index)}
+              className="shrink-0 rounded-lg border border-zinc-300 px-3 text-sm text-zinc-600 dark:border-zinc-600"
+            >
+              削除
+            </button>
           </div>
         ))}
         <button
