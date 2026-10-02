@@ -214,7 +214,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     : null;
 
   const excludeSessionId =
-    measurement.session && !measurement.isCompletedView
+    measurement.session?.status === "measuring"
       ? measurement.session.id
       : null;
 
@@ -241,7 +241,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         previousRecords={previousRecords}
         records={measurement.records}
         referenceTeamId={measurement.referenceTeamId}
-        isCompletedView={measurement.isCompletedView}
         onTapTeam={(teamId) => {
           void measurement.tapTeam(teamId);
         }}
@@ -250,11 +249,9 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           void measurement.undo();
         }}
         onComplete={() => {
-          void measurement.complete();
-        }}
-        onStartNew={() => {
-          void measurement.startNew();
-          setComment("");
+          void measurement.complete().then(() => {
+            setComment("");
+          });
         }}
         onRetrySync={(recordId) => {
           void measurement.retrySync(recordId);
@@ -282,22 +279,15 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         onSessionUpdated={(sessionId, patch) => {
           realtime.updateSessionLocally(sessionId, patch);
 
-          // Keep the measurement panel in sync with history edits (DB is source of truth).
-          // - While viewing this completed session: update both memo and comment.
-          // - While idle: update memo so the next run starts at the corrected place.
-          // - While actively measuring: leave the draft alone.
-          const isViewingThisCompleted =
-            measurement.isCompletedView &&
-            measurement.session?.id === sessionId;
+          // Idle draft only: keep next measurement's location in sync with
+          // history edits. Leave the draft alone while actively measuring.
           const isIdle =
-            !measurement.session && !measurement.isCompletedView;
+            !measurement.session ||
+            measurement.session.status !== "measuring";
 
-          if (!isViewingThisCompleted && !isIdle) return;
+          if (!isIdle) return;
 
           setLocationMemo(patch.location_memo ?? "");
-          if (isViewingThisCompleted) {
-            setComment(patch.comment ?? "");
-          }
         }}
         onSessionDeleted={(sessionId) => {
           realtime.removeSessionLocally(sessionId);

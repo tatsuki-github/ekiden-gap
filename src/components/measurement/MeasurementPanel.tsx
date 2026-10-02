@@ -22,12 +22,10 @@ type MeasurementPanelProps = {
   previousRecords: MeasurementRecord[] | null;
   records: LocalMeasurementRecord[];
   referenceTeamId: string | null;
-  isCompletedView: boolean;
   onTapTeam: (teamId: string) => void;
   onSetReference: (teamId: string) => void;
   onUndo: () => void;
   onComplete: () => void;
-  onStartNew: () => void;
   onRetrySync: (recordId: string) => void;
 };
 
@@ -100,11 +98,9 @@ export function MeasurementPanel({
   previousRecords,
   records,
   referenceTeamId,
-  isCompletedView,
   onTapTeam,
   onUndo,
   onComplete,
-  onStartNew,
   onRetrySync,
 }: MeasurementPanelProps) {
   const teamMap = Object.fromEntries(teams.map((t) => [t.id, t]));
@@ -130,7 +126,7 @@ export function MeasurementPanel({
 
   const liveGapLabel = useLiveGapFromReference(
     referenceTimestamp,
-    !isCompletedView && records.length > 0 && records.length < teams.length
+    records.length > 0 && records.length < teams.length
   );
 
   const errorRecords = records.filter((r) => r.syncStatus === "error");
@@ -141,7 +137,6 @@ export function MeasurementPanel({
         <h1 className="text-xl font-bold">{raceName}</h1>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           {categoryLabel}
-          {isCompletedView ? " · 計測完了" : ""}
         </p>
       </header>
 
@@ -154,8 +149,7 @@ export function MeasurementPanel({
           type="text"
           value={locationMemo}
           onChange={(e) => onLocationMemoChange(e.target.value)}
-          disabled={isCompletedView}
-          className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 dark:disabled:bg-zinc-800"
+          className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
           placeholder="例: A地点 / D地点"
         />
       </div>
@@ -169,14 +163,13 @@ export function MeasurementPanel({
           id="comment-input"
           value={comment}
           onChange={(e) => onCommentChange(e.target.value)}
-          disabled={isCompletedView}
           rows={2}
-          className="w-full resize-y rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 dark:disabled:bg-zinc-800"
+          className="w-full resize-y rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
           placeholder="例: 向かい風強め / 先頭集団が固い"
         />
       </div>
 
-      {errorRecords.length > 0 && !isCompletedView && (
+      {errorRecords.length > 0 && (
         <div className="space-y-2 rounded-xl border border-red-300 bg-red-50 p-3 dark:border-red-800 dark:bg-red-950/40">
           {errorRecords.map((r) => (
             <div
@@ -198,14 +191,14 @@ export function MeasurementPanel({
         </div>
       )}
 
-      {records.length > 0 && !isCompletedView && (
+      {records.length > 0 && (
         <UndoButton disabled={records.length === 0} onUndo={onUndo} />
       )}
 
       <div className="space-y-2">
         <div className="flex items-end justify-between gap-2">
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            {isCompletedView ? "通過タイム差" : "選手が通過したらタップ"}
+            選手が通過したらタップ
           </p>
           {liveGapLabel && referenceName && (
             <p className="shrink-0 text-right text-sm font-semibold tabular-nums text-zinc-800 dark:text-zinc-100">
@@ -238,7 +231,6 @@ export function MeasurementPanel({
                 measured={measured}
                 gapLabel={gapLabel}
                 isReference={isReference}
-                disabled={isCompletedView}
                 onTap={() => onTapTeam(team.id)}
               />
             );
@@ -246,24 +238,14 @@ export function MeasurementPanel({
         </div>
       </div>
 
-      {isCompletedView ? (
+      {records.length > 0 && (
         <button
           type="button"
-          onClick={onStartNew}
-          className="mt-4 w-full rounded-lg bg-zinc-900 px-4 py-4 text-lg font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900"
+          onClick={onComplete}
+          className="mt-4 w-full rounded-lg border-2 border-zinc-800 px-4 py-4 text-lg font-semibold dark:border-zinc-200"
         >
-          新規計測
+          計測終了
         </button>
-      ) : (
-        records.length > 0 && (
-          <button
-            type="button"
-            onClick={onComplete}
-            className="mt-4 w-full rounded-lg border-2 border-zinc-800 px-4 py-4 text-lg font-semibold dark:border-zinc-200"
-          >
-            計測終了
-          </button>
-        )
       )}
     </div>
   );
