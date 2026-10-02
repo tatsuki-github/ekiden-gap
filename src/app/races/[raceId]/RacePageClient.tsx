@@ -373,14 +373,22 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
 
   return (
     <div className="mx-auto w-full max-w-md px-4 py-6 pb-16">
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <HomeLink />
-        <Link
-          href={`/races/${raceId}/edit`}
-          className="inline-flex min-h-11 items-center text-sm font-medium text-zinc-600 dark:text-zinc-300"
-        >
-          大会を編集
-        </Link>
+      <div className="mb-4 flex items-center gap-3">
+        <HomeLink className="inline-flex shrink-0 items-center py-1 text-sm font-medium text-zinc-700 dark:text-zinc-200" />
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-base font-bold leading-tight">
+            {race.name}
+          </h1>
+          <p className="text-xs text-zinc-500">{categoryLabel}</p>
+        </div>
+        {activeTab === "display" && (
+          <Link
+            href={`/races/${raceId}/edit`}
+            className="inline-flex shrink-0 items-center py-1 text-xs font-medium text-zinc-500 underline-offset-2 hover:text-zinc-700 hover:underline dark:text-zinc-400 dark:hover:text-zinc-200"
+          >
+            大会を編集
+          </Link>
+        )}
       </div>
 
       <div
@@ -418,8 +426,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
 
       {activeTab === "measure" ? (
         <MeasurementPanel
-          raceName={race.name}
-          categoryLabel={categoryLabel}
           locationMemo={locationMemo}
           onLocationMemoChange={handleLocationMemoChange}
           onAddLocationPreset={handleAddLocationPreset}
@@ -452,43 +458,34 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           }}
         />
       ) : (
-        <div className="space-y-6">
-          <header className="space-y-1">
-            <h1 className="text-xl font-bold">{race.name}</h1>
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              {categoryLabel}
-            </p>
-          </header>
+        <MeasurementHistory
+          sessions={historySessions}
+          recordsBySession={historyRecordsBySession}
+          observersById={realtime.observersById}
+          teams={teams}
+          currentObserverId={observerId}
+          locationPresets={locationPresets}
+          commentPresets={commentPresets}
+          focusSessionId={focusSessionId}
+          onFocusHandled={handleFocusHandled}
+          onUserRenamed={handleRenameUser}
+          onSessionUpdated={(sessionId, patch) => {
+            realtime.updateSessionLocally(sessionId, patch);
 
-          <MeasurementHistory
-            sessions={historySessions}
-            recordsBySession={historyRecordsBySession}
-            observersById={realtime.observersById}
-            teams={teams}
-            currentObserverId={observerId}
-            locationPresets={locationPresets}
-            commentPresets={commentPresets}
-            focusSessionId={focusSessionId}
-            onFocusHandled={handleFocusHandled}
-            onUserRenamed={handleRenameUser}
-            onSessionUpdated={(sessionId, patch) => {
-              realtime.updateSessionLocally(sessionId, patch);
+            // Idle draft only: keep next measurement's location in sync with
+            // history edits. Leave alone while actively measuring.
+            const isIdle =
+              !measurement.session ||
+              measurement.session.status !== "measuring";
 
-              // Idle draft only: keep next measurement's location in sync with
-              // history edits. Leave alone while actively measuring.
-              const isIdle =
-                !measurement.session ||
-                measurement.session.status !== "measuring";
+            if (!isIdle) return;
 
-              if (!isIdle) return;
-
-              setLocationMemo(patch.location_memo ?? "");
-            }}
-            onSessionDeleted={(sessionId) => {
-              realtime.removeSessionLocally(sessionId);
-            }}
-          />
-        </div>
+            setLocationMemo(patch.location_memo ?? "");
+          }}
+          onSessionDeleted={(sessionId) => {
+            realtime.removeSessionLocally(sessionId);
+          }}
+        />
       )}
 
       {observerId && observerName && (

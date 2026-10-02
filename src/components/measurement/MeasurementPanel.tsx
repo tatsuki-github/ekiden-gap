@@ -13,8 +13,6 @@ import { TeamButton } from "./TeamButton";
 import { UndoButton } from "./UndoButton";
 
 type MeasurementPanelProps = {
-  raceName: string;
-  categoryLabel: string;
   locationMemo: string;
   onLocationMemoChange: (value: string) => void;
   onAddLocationPreset: (label: string) => void | Promise<void>;
@@ -89,8 +87,6 @@ function orderTeamsByGap(
 }
 
 export function MeasurementPanel({
-  raceName,
-  categoryLabel,
   locationMemo,
   onLocationMemoChange,
   onAddLocationPreset,
@@ -138,13 +134,6 @@ export function MeasurementPanel({
 
   return (
     <div className="space-y-5">
-      <header className="space-y-1">
-        <h1 className="text-xl font-bold">{raceName}</h1>
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          {categoryLabel}
-        </p>
-      </header>
-
       {isPrep && (
         <div className="space-y-2">
           <p className="block text-sm font-medium">地点</p>
