@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { HomeLink } from "@/components/HomeLink";
 import { MeasurementHistory } from "@/components/history/MeasurementHistory";
