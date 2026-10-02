@@ -200,21 +200,15 @@ export function MeasurementPanel({
             emphasize={!hasLocation && needsLocationHint}
             pulseKey={locationPulse}
           />
-          <p
-            role="status"
-            aria-live="assertive"
-            className={
-              needsLocationHint
-                ? "text-sm font-semibold text-amber-900 dark:text-amber-100"
-                : "text-xs text-zinc-500"
-            }
-          >
-            {needsLocationHint
-              ? "先に地点を選んでから、チームをタップしてください"
-              : hasLocation
-                ? "地点を選んだら、通過チームをタップして計測開始"
-                : "計測を始める前に、地点を選んでください"}
-          </p>
+          {needsLocationHint && (
+            <p
+              role="status"
+              aria-live="assertive"
+              className="text-sm font-semibold text-amber-900 dark:text-amber-100"
+            >
+              先に地点を選んでから、チームをタップしてください
+            </p>
+          )}
         </div>
       )}
 
