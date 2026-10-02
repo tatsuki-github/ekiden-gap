@@ -9,11 +9,17 @@ function categoryLabel(category: RaceCategory) {
   return category === "male" ? "男子" : "女子";
 }
 
+const SEARCH_MIN_RACES = 5;
+
 export function RaceBrowser() {
   const [query, setQuery] = useState("");
   const [races, setRaces] = useState<Race[]>([]);
+  const [totalRaceCount, setTotalRaceCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const showSearch =
+    totalRaceCount !== null && totalRaceCount >= SEARCH_MIN_RACES;
 
   const loadRaces = useCallback(async (search: string) => {
     setLoading(true);
@@ -44,27 +50,50 @@ export function RaceBrowser() {
   }, []);
 
   useEffect(() => {
+    async function loadRaceCount() {
+      const { count, error: countError } = await supabase
+        .from("races")
+        .select("*", { count: "exact", head: true });
+
+      if (!countError && count !== null) {
+        setTotalRaceCount(count);
+      }
+    }
+
+    void loadRaceCount();
+  }, []);
+
+  useEffect(() => {
+    if (!showSearch && query) {
+      setQuery("");
+    }
+  }, [showSearch, query]);
+
+  useEffect(() => {
+    const effectiveQuery = showSearch ? query : "";
     const timer = setTimeout(() => {
-      void loadRaces(query);
+      void loadRaces(effectiveQuery);
     }, 250);
     return () => clearTimeout(timer);
-  }, [query, loadRaces]);
+  }, [query, loadRaces, showSearch]);
 
   return (
     <section className="mx-auto w-full max-w-md space-y-4 px-4 pb-6">
-      <div className="space-y-2">
-        <label className="block text-sm font-medium" htmlFor="race-search">
-          大会を検索して参加
-        </label>
-        <input
-          id="race-search"
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="大会名で検索"
-          className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
-        />
-      </div>
+      {showSearch && (
+        <div className="space-y-2">
+          <label className="block text-sm font-medium" htmlFor="race-search">
+            大会を検索して参加
+          </label>
+          <input
+            id="race-search"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="大会名で検索"
+            className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+          />
+        </div>
+      )}
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
@@ -72,7 +101,7 @@ export function RaceBrowser() {
         <p className="text-sm text-zinc-500">読み込み中…</p>
       ) : races.length === 0 ? (
         <p className="text-sm text-zinc-500">
-          {query.trim()
+          {showSearch && query.trim()
             ? "該当する大会がありません"
             : "まだ大会がありません。右上の「新規作成」から作れます。"}
         </p>
