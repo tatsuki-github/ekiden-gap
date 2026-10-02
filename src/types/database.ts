@@ -26,6 +26,15 @@ export type Observer = {
   location_updated_at: string | null;
 };
 
+export type DeviceObserver = {
+  device_id: string;
+  race_id: string;
+  observer_id: string;
+  user_agent: string | null;
+  last_seen_at: string;
+  created_at: string;
+};
+
 export type MeasurementSession = {
   id: string;
   race_id: string;

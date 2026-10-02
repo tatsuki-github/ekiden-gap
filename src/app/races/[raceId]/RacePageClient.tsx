@@ -9,6 +9,11 @@ import { ObserverNameEditor } from "@/components/observer/ObserverNameEditor";
 import { ObserverSetup } from "@/components/observer/ObserverSetup";
 import { useMeasurement } from "@/hooks/useMeasurement";
 import { useRaceRealtime } from "@/hooks/useRaceRealtime";
+import {
+  bindDeviceToObserver,
+  findObserverForDevice,
+} from "@/lib/device/bindObserver";
+import { getOrCreateDeviceId } from "@/lib/device/id";
 import { supabase } from "@/lib/supabase/client";
 import type { Observer, Race, Team } from "@/types/database";
 
@@ -68,6 +73,8 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       if (error || !data) throw error ?? new Error("Failed to create observer");
 
       const created = data as Observer;
+      await bindDeviceToObserver(raceId, created.id);
+
       setObservers((prev) => {
         if (prev.some((o) => o.id === created.id)) return prev;
         return [...prev, created].sort((a, b) =>
@@ -94,6 +101,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       if (error || !data) throw error ?? new Error("Observer not found");
 
       const confirmed = data as Observer;
+      await bindDeviceToObserver(raceId, confirmed.id);
       const memo = await latestLocationMemo(raceId, confirmed.id);
       setLocationMemo(memo);
       setComment("");
@@ -127,6 +135,9 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
 
   useEffect(() => {
     async function load() {
+      // Ensure a device id cookie exists before any join/auto-resume.
+      getOrCreateDeviceId();
+
       const { data: raceData, error } = await supabase
         .from("races")
         .select("*")
@@ -139,27 +150,39 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         return;
       }
 
-      const [{ data: teamsData }, { data: observersData }] = await Promise.all([
-        supabase
-          .from("teams")
-          .select("*")
-          .eq("race_id", raceId)
-          .order("display_order", { ascending: true }),
-        supabase
-          .from("observers")
-          .select("*")
-          .eq("race_id", raceId)
-          .order("name", { ascending: true }),
-      ]);
+      const [{ data: teamsData }, { data: observersData }, knownObserver] =
+        await Promise.all([
+          supabase
+            .from("teams")
+            .select("*")
+            .eq("race_id", raceId)
+            .order("display_order", { ascending: true }),
+          supabase
+            .from("observers")
+            .select("*")
+            .eq("race_id", raceId)
+            .order("name", { ascending: true }),
+          findObserverForDevice(raceId),
+        ]);
 
       setRace(raceData as Race);
       setTeams((teamsData ?? []) as Team[]);
-      setObservers((observersData ?? []) as Observer[]);
+      const loadedObservers = (observersData ?? []) as Observer[];
+      setObservers(loadedObservers);
+
+      if (knownObserver) {
+        await bindDeviceToObserver(raceId, knownObserver.id);
+        const memo = await latestLocationMemo(raceId, knownObserver.id);
+        setLocationMemo(memo);
+        setComment("");
+        applyJoinedObserver(knownObserver);
+      }
+
       setLoading(false);
     }
 
     void load();
-  }, [raceId]);
+  }, [raceId, applyJoinedObserver]);
 
   // Keep local observer list in sync with realtime observer map
   useEffect(() => {
