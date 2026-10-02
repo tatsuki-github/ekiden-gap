@@ -4,6 +4,10 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { HomeLink } from "@/components/HomeLink";
 import { TeamColorPicker } from "@/components/race/TeamColorPicker";
+import {
+  normalizePresetRows,
+  presetIdsToDelete,
+} from "@/lib/race/syncPresets";
 import { teamCardBackgroundStyle } from "@/lib/teams/colors";
 import { supabase } from "@/lib/supabase/client";
 import type { Race, RaceCategory, RacePreset, Team } from "@/types/database";
@@ -191,9 +195,12 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
 
   const removePreset = (kind: "location" | "comment", index: number) => {
     const setter = kind === "location" ? setLocations : setComments;
-    setter((prev) =>
-      prev.length <= 1 ? prev : prev.filter((_, i) => i !== index)
-    );
+    setter((prev) => {
+      const next = prev.filter((_, i) => i !== index);
+      return next.length > 0
+        ? next
+        : [{ key: crypto.randomUUID(), id: null, label: "" }];
+    });
   };
 
   const movePreset = (
@@ -217,13 +224,23 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
     kind: "location" | "comment",
     rows: EditPresetRow[]
   ): Promise<string | null> => {
-    const trimmed = rows
-      .map((row) => ({ id: row.id, label: row.label.trim() }))
-      .filter((row) => row.label.length > 0);
+    const trimmed = normalizePresetRows(rows);
 
-    const originalIds = rows
-      .map((row) => row.id)
-      .filter((id): id is string => Boolean(id));
+    // Capture IDs that exist before insert/update so removals from the form
+    // (which drop the row from local state) are still deleted from the DB.
+    const { data: existing, error: existingError } = await supabase
+      .from("race_presets")
+      .select("id")
+      .eq("race_id", raceId)
+      .eq("kind", kind);
+
+    if (existingError) {
+      return kind === "location"
+        ? "地点の更新に失敗しました"
+        : "コメントの更新に失敗しました";
+    }
+
+    const existingIds = (existing ?? []).map((row) => row.id as string);
 
     for (let i = 0; i < trimmed.length; i++) {
       const row = trimmed[i];
@@ -258,10 +275,7 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
       }
     }
 
-    const keptIds = new Set(
-      trimmed.map((row) => row.id).filter((id): id is string => Boolean(id))
-    );
-    const toDelete = originalIds.filter((id) => !keptIds.has(id));
+    const toDelete = presetIdsToDelete(existingIds, trimmed);
     if (toDelete.length > 0) {
       const { error: deleteError } = await supabase
         .from("race_presets")
