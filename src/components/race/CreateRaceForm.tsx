@@ -5,7 +5,11 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
 import type { RaceCategory } from "@/types/database";
 
-export function CreateRaceForm() {
+type CreateRaceFormProps = {
+  onCancel?: () => void;
+};
+
+export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [category, setCategory] = useState<RaceCategory | "">("");
@@ -74,7 +78,18 @@ export function CreateRaceForm() {
 
   return (
     <form onSubmit={handleSubmit} className="mx-auto w-full max-w-md space-y-6 px-4 py-6">
-      <h2 className="text-lg font-bold tracking-tight">新しい大会を作成</h2>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-lg font-bold tracking-tight">新しい大会を作成</h2>
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="text-sm text-zinc-500 underline"
+          >
+            キャンセル
+          </button>
+        )}
+      </div>
 
       <div className="space-y-2">
         <label className="block text-sm font-medium" htmlFor="race-name">

@@ -74,7 +74,7 @@ export function RaceBrowser() {
         <p className="text-sm text-zinc-500">
           {query.trim()
             ? "該当する大会がありません"
-            : "まだ大会がありません。下から作成できます。"}
+            : "まだ大会がありません。右上の「新規作成」から作れます。"}
         </p>
       ) : (
         <ul className="space-y-3">
