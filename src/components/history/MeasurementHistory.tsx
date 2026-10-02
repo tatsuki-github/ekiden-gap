@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { PresetChips } from "@/components/measurement/PresetChips";
 import { calculateGap, formatGapInteger } from "@/lib/measurement/gap";
 import { isActivelyMeasuring } from "@/lib/measurement/presence";
 import { supabase } from "@/lib/supabase/client";
@@ -17,6 +18,8 @@ type MeasurementHistoryProps = {
   observersById: Record<string, Observer>;
   teams: Team[];
   currentObserverId: string | null;
+  locationPresets?: string[];
+  commentPresets?: string[];
   onObserverRenamed: (observerId: string, name: string) => void;
   onSessionUpdated: (
     sessionId: string,
@@ -39,6 +42,8 @@ export function MeasurementHistory({
   observersById,
   teams,
   currentObserverId,
+  locationPresets = [],
+  commentPresets = [],
   onObserverRenamed,
   onSessionUpdated,
   onSessionDeleted,
@@ -57,7 +62,16 @@ export function MeasurementHistory({
     return records.length > 0;
   });
 
-  if (displaySessions.length === 0) return null;
+  if (displaySessions.length === 0) {
+    return (
+      <section className="space-y-2">
+        <h2 className="text-base font-semibold text-zinc-700 dark:text-zinc-200">
+          計測一覧
+        </h2>
+        <p className="text-sm text-zinc-500">まだ計測がありません</p>
+      </section>
+    );
+  }
 
   const startEdit = (session: MeasurementSession, observer: Observer) => {
     setEditingSessionId(session.id);
@@ -137,7 +151,7 @@ export function MeasurementHistory({
   };
 
   return (
-    <section className="mt-10 space-y-4 border-t border-zinc-200 pt-6 dark:border-zinc-700">
+    <section className="space-y-4">
       <h2 className="text-base font-semibold text-zinc-700 dark:text-zinc-200">
         計測一覧
       </h2>
@@ -191,6 +205,11 @@ export function MeasurementHistory({
                       >
                         地点
                       </label>
+                      <PresetChips
+                        options={locationPresets}
+                        value={editMemo}
+                        onSelect={setEditMemo}
+                      />
                       <input
                         id={`edit-memo-${session.id}`}
                         type="text"
@@ -207,13 +226,18 @@ export function MeasurementHistory({
                       >
                         コメント
                       </label>
+                      <PresetChips
+                        options={commentPresets}
+                        value={editComment}
+                        onSelect={setEditComment}
+                      />
                       <textarea
                         id={`edit-comment-${session.id}`}
                         value={editComment}
                         onChange={(e) => setEditComment(e.target.value)}
                         rows={2}
                         className="w-full resize-y rounded border border-zinc-300 bg-white px-2 py-1.5 text-base dark:border-zinc-600 dark:bg-zinc-900"
-                        placeholder="自由記述"
+                        placeholder="例: 向かい風強め / 集団が団子"
                       />
                     </div>
                     {editError && (

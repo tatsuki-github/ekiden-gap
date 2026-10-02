@@ -8,6 +8,7 @@ import type {
   MeasurementRecord,
   Team,
 } from "@/types/database";
+import { PresetChips } from "./PresetChips";
 import { TeamButton } from "./TeamButton";
 import { UndoButton } from "./UndoButton";
 
@@ -16,8 +17,10 @@ type MeasurementPanelProps = {
   categoryLabel: string;
   locationMemo: string;
   onLocationMemoChange: (value: string) => void;
+  locationPresets: string[];
   comment: string;
   onCommentChange: (value: string) => void;
+  commentPresets: string[];
   teams: Team[];
   previousRecords: MeasurementRecord[] | null;
   records: LocalMeasurementRecord[];
@@ -92,8 +95,10 @@ export function MeasurementPanel({
   categoryLabel,
   locationMemo,
   onLocationMemoChange,
+  locationPresets,
   comment,
   onCommentChange,
+  commentPresets,
   teams,
   previousRecords,
   records,
@@ -144,6 +149,12 @@ export function MeasurementPanel({
         <label className="block text-sm font-medium" htmlFor="memo-input">
           地点
         </label>
+        <PresetChips
+          options={locationPresets}
+          value={locationMemo}
+          onSelect={onLocationMemoChange}
+          emptyHint="大会編集で地点を登録すると、ここから選べます"
+        />
         <input
           id="memo-input"
           type="text"
@@ -159,13 +170,19 @@ export function MeasurementPanel({
           コメント
           <span className="ml-1 font-normal text-zinc-500">（任意）</span>
         </label>
+        <PresetChips
+          options={commentPresets}
+          value={comment}
+          onSelect={onCommentChange}
+          emptyHint="大会編集でコメントを登録すると、ここから選べます"
+        />
         <textarea
           id="comment-input"
           value={comment}
           onChange={(e) => onCommentChange(e.target.value)}
           rows={2}
           className="w-full resize-y rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
-          placeholder="例: 向かい風強め / 先頭集団が固い"
+          placeholder="例: 向かい風強め / 集団が団子"
         />
       </div>
 

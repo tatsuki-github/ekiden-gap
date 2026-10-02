@@ -15,11 +15,13 @@ import {
 } from "@/lib/device/bindObserver";
 import { getOrCreateDeviceId } from "@/lib/device/id";
 import { supabase } from "@/lib/supabase/client";
-import type { Observer, Race, Team } from "@/types/database";
+import type { Observer, Race, RacePreset, Team } from "@/types/database";
 
 type RacePageClientProps = {
   raceId: string;
 };
+
+type RaceTab = "measure" | "display";
 
 async function latestLocationMemo(
   raceId: string,
@@ -37,10 +39,22 @@ async function latestLocationMemo(
   return (data?.location_memo as string | null | undefined)?.trim() ?? "";
 }
 
+function splitPresets(presets: RacePreset[]) {
+  const locations: string[] = [];
+  const comments: string[] = [];
+  for (const preset of presets) {
+    if (preset.kind === "location") locations.push(preset.label);
+    else if (preset.kind === "comment") comments.push(preset.label);
+  }
+  return { locations, comments };
+}
+
 export function RacePageClient({ raceId }: RacePageClientProps) {
   const [race, setRace] = useState<Race | null>(null);
   const [teams, setTeams] = useState<Team[]>([]);
   const [observers, setObservers] = useState<Observer[]>([]);
+  const [locationPresets, setLocationPresets] = useState<string[]>([]);
+  const [commentPresets, setCommentPresets] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [observerId, setObserverId] = useState<string | null>(null);
@@ -48,6 +62,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   const [locationMemo, setLocationMemo] = useState("");
   const [comment, setComment] = useState("");
   const [joined, setJoined] = useState(false);
+  const [activeTab, setActiveTab] = useState<RaceTab>("measure");
 
   const realtime = useRaceRealtime(raceId);
 
@@ -150,25 +165,39 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         return;
       }
 
-      const [{ data: teamsData }, { data: observersData }, knownObserver] =
-        await Promise.all([
-          supabase
-            .from("teams")
-            .select("*")
-            .eq("race_id", raceId)
-            .order("display_order", { ascending: true }),
-          supabase
-            .from("observers")
-            .select("*")
-            .eq("race_id", raceId)
-            .order("name", { ascending: true }),
-          findObserverForDevice(raceId),
-        ]);
+      const [
+        { data: teamsData },
+        { data: observersData },
+        { data: presetsData },
+        knownObserver,
+      ] = await Promise.all([
+        supabase
+          .from("teams")
+          .select("*")
+          .eq("race_id", raceId)
+          .order("display_order", { ascending: true }),
+        supabase
+          .from("observers")
+          .select("*")
+          .eq("race_id", raceId)
+          .order("name", { ascending: true }),
+        supabase
+          .from("race_presets")
+          .select("*")
+          .eq("race_id", raceId)
+          .order("display_order", { ascending: true }),
+        findObserverForDevice(raceId),
+      ]);
 
       setRace(raceData as Race);
       setTeams((teamsData ?? []) as Team[]);
       const loadedObservers = (observersData ?? []) as Observer[];
       setObservers(loadedObservers);
+      const { locations, comments } = splitPresets(
+        (presetsData ?? []) as RacePreset[]
+      );
+      setLocationPresets(locations);
+      setCommentPresets(comments);
 
       if (knownObserver) {
         await bindDeviceToObserver(raceId, knownObserver.id);
@@ -268,68 +297,117 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         </Link>
       </div>
 
-      <MeasurementPanel
-        raceName={race.name}
-        categoryLabel={categoryLabel}
-        locationMemo={locationMemo}
-        onLocationMemoChange={handleLocationMemoChange}
-        comment={comment}
-        onCommentChange={handleCommentChange}
-        teams={teams}
-        previousRecords={previousRecords}
-        records={measurement.records}
-        referenceTeamId={measurement.referenceTeamId}
-        onTapTeam={(teamId) => {
-          void measurement.tapTeam(teamId);
-        }}
-        onSetReference={measurement.setReferenceTeam}
-        onUndo={() => {
-          void measurement.undo();
-        }}
-        onComplete={() => {
-          void measurement.complete().then(() => {
-            setComment("");
-          });
-        }}
-        onRetrySync={(recordId) => {
-          void measurement.retrySync(recordId);
-        }}
-      />
-
-      <MeasurementHistory
-        sessions={historySessions}
-        recordsBySession={historyRecordsBySession}
-        observersById={realtime.observersById}
-        teams={teams}
-        currentObserverId={observerId}
-        onObserverRenamed={(id, name) => {
-          realtime.renameObserverLocally(id, name);
-          setObservers((prev) =>
-            prev
-              .map((o) => (o.id === id ? { ...o, name } : o))
-              .sort((a, b) => a.name.localeCompare(b.name, "ja"))
-          );
-          if (id === observerId) {
-            setObserverName(name);
+      <div
+        role="tablist"
+        aria-label="計測と表示"
+        className="mb-5 grid grid-cols-2 gap-1 rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-zinc-700 dark:bg-zinc-900"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "measure"}
+          onClick={() => setActiveTab("measure")}
+          className={
+            activeTab === "measure"
+              ? "rounded-lg bg-white px-3 py-2.5 text-sm font-semibold text-zinc-900 shadow-sm dark:bg-zinc-800 dark:text-zinc-50"
+              : "rounded-lg px-3 py-2.5 text-sm font-medium text-zinc-600 dark:text-zinc-400"
           }
-        }}
-        onSessionUpdated={(sessionId, patch) => {
-          realtime.updateSessionLocally(sessionId, patch);
+        >
+          計測
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "display"}
+          onClick={() => setActiveTab("display")}
+          className={
+            activeTab === "display"
+              ? "rounded-lg bg-white px-3 py-2.5 text-sm font-semibold text-zinc-900 shadow-sm dark:bg-zinc-800 dark:text-zinc-50"
+              : "rounded-lg px-3 py-2.5 text-sm font-medium text-zinc-600 dark:text-zinc-400"
+          }
+        >
+          表示
+        </button>
+      </div>
 
-          // Idle draft only: keep next measurement's location in sync with
-          // history edits. Leave the draft alone while actively measuring.
-          const isIdle =
-            !measurement.session ||
-            measurement.session.status !== "measuring";
+      {activeTab === "measure" ? (
+        <MeasurementPanel
+          raceName={race.name}
+          categoryLabel={categoryLabel}
+          locationMemo={locationMemo}
+          onLocationMemoChange={handleLocationMemoChange}
+          locationPresets={locationPresets}
+          comment={comment}
+          onCommentChange={handleCommentChange}
+          commentPresets={commentPresets}
+          teams={teams}
+          previousRecords={previousRecords}
+          records={measurement.records}
+          referenceTeamId={measurement.referenceTeamId}
+          onTapTeam={(teamId) => {
+            void measurement.tapTeam(teamId);
+          }}
+          onSetReference={measurement.setReferenceTeam}
+          onUndo={() => {
+            void measurement.undo();
+          }}
+          onComplete={() => {
+            void measurement.complete().then(() => {
+              setComment("");
+              setActiveTab("display");
+            });
+          }}
+          onRetrySync={(recordId) => {
+            void measurement.retrySync(recordId);
+          }}
+        />
+      ) : (
+        <div className="space-y-6">
+          <header className="space-y-1">
+            <h1 className="text-xl font-bold">{race.name}</h1>
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              {categoryLabel}
+            </p>
+          </header>
 
-          if (!isIdle) return;
+          <MeasurementHistory
+            sessions={historySessions}
+            recordsBySession={historyRecordsBySession}
+            observersById={realtime.observersById}
+            teams={teams}
+            currentObserverId={observerId}
+            locationPresets={locationPresets}
+            commentPresets={commentPresets}
+            onObserverRenamed={(id, name) => {
+              realtime.renameObserverLocally(id, name);
+              setObservers((prev) =>
+                prev
+                  .map((o) => (o.id === id ? { ...o, name } : o))
+                  .sort((a, b) => a.name.localeCompare(b.name, "ja"))
+              );
+              if (id === observerId) {
+                setObserverName(name);
+              }
+            }}
+            onSessionUpdated={(sessionId, patch) => {
+              realtime.updateSessionLocally(sessionId, patch);
 
-          setLocationMemo(patch.location_memo ?? "");
-        }}
-        onSessionDeleted={(sessionId) => {
-          realtime.removeSessionLocally(sessionId);
-        }}
-      />
+              // Idle draft only: keep next measurement's location in sync with
+              // history edits. Leave the draft alone while actively measuring.
+              const isIdle =
+                !measurement.session ||
+                measurement.session.status !== "measuring";
+
+              if (!isIdle) return;
+
+              setLocationMemo(patch.location_memo ?? "");
+            }}
+            onSessionDeleted={(sessionId) => {
+              realtime.removeSessionLocally(sessionId);
+            }}
+          />
+        </div>
+      )}
 
       {observerId && observerName && (
         <div className="mt-8">

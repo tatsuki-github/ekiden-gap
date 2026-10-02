@@ -1,9 +1,20 @@
 export type RaceCategory = "male" | "female";
 
+export type RacePresetKind = "location" | "comment";
+
 export type Race = {
   id: string;
   name: string;
   category: RaceCategory;
+  created_at: string;
+};
+
+export type RacePreset = {
+  id: string;
+  race_id: string;
+  kind: RacePresetKind;
+  label: string;
+  display_order: number;
   created_at: string;
 };
 

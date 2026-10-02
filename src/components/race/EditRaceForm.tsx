@@ -6,7 +6,7 @@ import { HomeLink } from "@/components/HomeLink";
 import { TeamColorPicker } from "@/components/race/TeamColorPicker";
 import { teamCardBackgroundStyle } from "@/lib/teams/colors";
 import { supabase } from "@/lib/supabase/client";
-import type { Race, RaceCategory, Team } from "@/types/database";
+import type { Race, RaceCategory, RacePreset, Team } from "@/types/database";
 
 type EditTeamRow = {
   key: string;
@@ -14,6 +14,12 @@ type EditTeamRow = {
   name: string;
   color: string | null;
   accentColor: string | null;
+};
+
+type EditPresetRow = {
+  key: string;
+  id: string | null;
+  label: string;
 };
 
 type EditRaceFormProps = {
@@ -29,6 +35,12 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
   const [teams, setTeams] = useState<EditTeamRow[]>([
     { key: crypto.randomUUID(), id: null, name: "", color: null, accentColor: null },
     { key: crypto.randomUUID(), id: null, name: "", color: null, accentColor: null },
+  ]);
+  const [locations, setLocations] = useState<EditPresetRow[]>([
+    { key: crypto.randomUUID(), id: null, label: "" },
+  ]);
+  const [comments, setComments] = useState<EditPresetRow[]>([
+    { key: crypto.randomUUID(), id: null, label: "" },
   ]);
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -49,11 +61,18 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
       }
 
       const race = raceData as Race;
-      const { data: teamsData } = await supabase
-        .from("teams")
-        .select("*")
-        .eq("race_id", raceId)
-        .order("display_order", { ascending: true });
+      const [{ data: teamsData }, { data: presetsData }] = await Promise.all([
+        supabase
+          .from("teams")
+          .select("*")
+          .eq("race_id", raceId)
+          .order("display_order", { ascending: true }),
+        supabase
+          .from("race_presets")
+          .select("*")
+          .eq("race_id", raceId)
+          .order("display_order", { ascending: true }),
+      ]);
 
       setName(race.name);
       setCategory(race.category);
@@ -77,6 +96,24 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
                 accentColor: null,
               })),
             ]
+      );
+
+      const presets = (presetsData ?? []) as RacePreset[];
+      const loadedLocations = presets
+        .filter((p) => p.kind === "location")
+        .map((p) => ({ key: p.id, id: p.id, label: p.label }));
+      const loadedComments = presets
+        .filter((p) => p.kind === "comment")
+        .map((p) => ({ key: p.id, id: p.id, label: p.label }));
+      setLocations(
+        loadedLocations.length > 0
+          ? loadedLocations
+          : [{ key: crypto.randomUUID(), id: null, label: "" }]
+      );
+      setComments(
+        loadedComments.length > 0
+          ? loadedComments
+          : [{ key: crypto.randomUUID(), id: null, label: "" }]
       );
       setLoading(false);
     }
@@ -131,6 +168,113 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
       next[target] = tmp;
       return next;
     });
+  };
+
+  const updatePresetLabel = (
+    kind: "location" | "comment",
+    index: number,
+    value: string
+  ) => {
+    const setter = kind === "location" ? setLocations : setComments;
+    setter((prev) =>
+      prev.map((row, i) => (i === index ? { ...row, label: value } : row))
+    );
+  };
+
+  const addPreset = (kind: "location" | "comment") => {
+    const setter = kind === "location" ? setLocations : setComments;
+    setter((prev) => [
+      ...prev,
+      { key: crypto.randomUUID(), id: null, label: "" },
+    ]);
+  };
+
+  const removePreset = (kind: "location" | "comment", index: number) => {
+    const setter = kind === "location" ? setLocations : setComments;
+    setter((prev) =>
+      prev.length <= 1 ? prev : prev.filter((_, i) => i !== index)
+    );
+  };
+
+  const movePreset = (
+    kind: "location" | "comment",
+    index: number,
+    direction: -1 | 1
+  ) => {
+    const setter = kind === "location" ? setLocations : setComments;
+    setter((prev) => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const tmp = next[index];
+      next[index] = next[target];
+      next[target] = tmp;
+      return next;
+    });
+  };
+
+  const syncPresets = async (
+    kind: "location" | "comment",
+    rows: EditPresetRow[]
+  ): Promise<string | null> => {
+    const trimmed = rows
+      .map((row) => ({ id: row.id, label: row.label.trim() }))
+      .filter((row) => row.label.length > 0);
+
+    const originalIds = rows
+      .map((row) => row.id)
+      .filter((id): id is string => Boolean(id));
+
+    for (let i = 0; i < trimmed.length; i++) {
+      const row = trimmed[i];
+      if (row.id) {
+        const { error: updateError } = await supabase
+          .from("race_presets")
+          .update({
+            label: row.label,
+            display_order: i,
+            kind,
+          })
+          .eq("id", row.id);
+        if (updateError) {
+          return kind === "location"
+            ? "地点の更新に失敗しました"
+            : "コメントの更新に失敗しました";
+        }
+      } else {
+        const { error: insertError } = await supabase
+          .from("race_presets")
+          .insert({
+            race_id: raceId,
+            kind,
+            label: row.label,
+            display_order: i,
+          });
+        if (insertError) {
+          return kind === "location"
+            ? "地点の追加に失敗しました"
+            : "コメントの追加に失敗しました";
+        }
+      }
+    }
+
+    const keptIds = new Set(
+      trimmed.map((row) => row.id).filter((id): id is string => Boolean(id))
+    );
+    const toDelete = originalIds.filter((id) => !keptIds.has(id));
+    if (toDelete.length > 0) {
+      const { error: deleteError } = await supabase
+        .from("race_presets")
+        .delete()
+        .in("id", toDelete);
+      if (deleteError) {
+        return kind === "location"
+          ? "地点の削除に失敗しました"
+          : "コメントの削除に失敗しました";
+      }
+    }
+
+    return null;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -228,6 +372,20 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
         setSubmitting(false);
         return;
       }
+    }
+
+    const locationError = await syncPresets("location", locations);
+    if (locationError) {
+      setError(locationError);
+      setSubmitting(false);
+      return;
+    }
+
+    const commentError = await syncPresets("comment", comments);
+    if (commentError) {
+      setError(commentError);
+      setSubmitting(false);
+      return;
     }
 
     router.push(`/races/${raceId}`);
@@ -396,6 +554,118 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
           className="w-full rounded-lg border border-dashed border-zinc-400 px-3 py-3 text-base font-medium text-zinc-700 dark:text-zinc-200"
         >
           ＋ チーム追加
+        </button>
+      </div>
+
+      <div className="space-y-3">
+        <p className="text-sm font-medium">計測地点</p>
+        <p className="text-xs text-zinc-500">
+          計測画面でタップして選べる地点です。↑↓ で並び順を変えられます
+        </p>
+        {locations.map((row, index) => (
+          <div key={row.key} className="flex gap-2">
+            <div className="flex shrink-0 flex-col gap-1">
+              <button
+                type="button"
+                onClick={() => movePreset("location", index, -1)}
+                disabled={index === 0}
+                className="flex h-8 w-9 items-center justify-center rounded-lg border border-zinc-300 bg-white text-sm disabled:opacity-30 dark:border-zinc-600 dark:bg-zinc-900"
+                aria-label="上へ"
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                onClick={() => movePreset("location", index, 1)}
+                disabled={index === locations.length - 1}
+                className="flex h-8 w-9 items-center justify-center rounded-lg border border-zinc-300 bg-white text-sm disabled:opacity-30 dark:border-zinc-600 dark:bg-zinc-900"
+                aria-label="下へ"
+              >
+                ↓
+              </button>
+            </div>
+            <input
+              type="text"
+              value={row.label}
+              onChange={(e) =>
+                updatePresetLabel("location", index, e.target.value)
+              }
+              className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+              placeholder={`地点 ${index + 1}（例: A地点）`}
+            />
+            {locations.length > 1 && (
+              <button
+                type="button"
+                onClick={() => removePreset("location", index)}
+                className="shrink-0 rounded-lg border border-zinc-300 px-3 text-sm text-zinc-600 dark:border-zinc-600"
+              >
+                削除
+              </button>
+            )}
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={() => addPreset("location")}
+          className="w-full rounded-lg border border-dashed border-zinc-400 px-3 py-3 text-base font-medium text-zinc-700 dark:text-zinc-200"
+        >
+          ＋ 地点追加
+        </button>
+      </div>
+
+      <div className="space-y-3">
+        <p className="text-sm font-medium">定型コメント</p>
+        <p className="text-xs text-zinc-500">
+          計測画面でタップして選べるコメントです（例: 集団が団子）
+        </p>
+        {comments.map((row, index) => (
+          <div key={row.key} className="flex gap-2">
+            <div className="flex shrink-0 flex-col gap-1">
+              <button
+                type="button"
+                onClick={() => movePreset("comment", index, -1)}
+                disabled={index === 0}
+                className="flex h-8 w-9 items-center justify-center rounded-lg border border-zinc-300 bg-white text-sm disabled:opacity-30 dark:border-zinc-600 dark:bg-zinc-900"
+                aria-label="上へ"
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                onClick={() => movePreset("comment", index, 1)}
+                disabled={index === comments.length - 1}
+                className="flex h-8 w-9 items-center justify-center rounded-lg border border-zinc-300 bg-white text-sm disabled:opacity-30 dark:border-zinc-600 dark:bg-zinc-900"
+                aria-label="下へ"
+              >
+                ↓
+              </button>
+            </div>
+            <input
+              type="text"
+              value={row.label}
+              onChange={(e) =>
+                updatePresetLabel("comment", index, e.target.value)
+              }
+              className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+              placeholder={`コメント ${index + 1}（例: 集団が団子）`}
+            />
+            {comments.length > 1 && (
+              <button
+                type="button"
+                onClick={() => removePreset("comment", index)}
+                className="shrink-0 rounded-lg border border-zinc-300 px-3 text-sm text-zinc-600 dark:border-zinc-600"
+              >
+                削除
+              </button>
+            )}
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={() => addPreset("comment")}
+          className="w-full rounded-lg border border-dashed border-zinc-400 px-3 py-3 text-base font-medium text-zinc-700 dark:text-zinc-200"
+        >
+          ＋ コメント追加
         </button>
       </div>
 
