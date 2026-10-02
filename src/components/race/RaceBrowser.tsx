@@ -1,0 +1,112 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase/client";
+import type { Race, RaceCategory } from "@/types/database";
+
+function categoryLabel(category: RaceCategory) {
+  return category === "male" ? "男子" : "女子";
+}
+
+export function RaceBrowser() {
+  const [query, setQuery] = useState("");
+  const [races, setRaces] = useState<Race[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadRaces = useCallback(async (search: string) => {
+    setLoading(true);
+    setError(null);
+
+    let request = supabase
+      .from("races")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(50);
+
+    const trimmed = search.trim();
+    if (trimmed) {
+      request = request.ilike("name", `%${trimmed}%`);
+    }
+
+    const { data, error: fetchError } = await request;
+
+    if (fetchError) {
+      setError("大会一覧の取得に失敗しました");
+      setRaces([]);
+      setLoading(false);
+      return;
+    }
+
+    setRaces((data ?? []) as Race[]);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadRaces(query);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [query, loadRaces]);
+
+  return (
+    <section className="mx-auto w-full max-w-md space-y-4 px-4 pb-6">
+      <div className="space-y-2">
+        <label className="block text-sm font-medium" htmlFor="race-search">
+          大会を検索して参加
+        </label>
+        <input
+          id="race-search"
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="大会名で検索"
+          className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+        />
+      </div>
+
+      {error && <p className="text-sm text-red-600">{error}</p>}
+
+      {loading ? (
+        <p className="text-sm text-zinc-500">読み込み中…</p>
+      ) : races.length === 0 ? (
+        <p className="text-sm text-zinc-500">
+          {query.trim()
+            ? "該当する大会がありません"
+            : "まだ大会がありません。下から作成できます。"}
+        </p>
+      ) : (
+        <ul className="space-y-3">
+          {races.map((race) => (
+            <li
+              key={race.id}
+              className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700"
+            >
+              <div className="mb-3">
+                <p className="text-lg font-semibold">{race.name}</p>
+                <p className="text-sm text-zinc-500">
+                  {categoryLabel(race.category)}
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Link
+                  href={`/races/${race.id}`}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center rounded-lg bg-zinc-900 px-3 text-sm font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900"
+                >
+                  参加する
+                </Link>
+                <Link
+                  href={`/races/${race.id}/edit`}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center rounded-lg border border-zinc-400 px-3 text-sm font-semibold text-zinc-800 dark:border-zinc-500 dark:text-zinc-100"
+                >
+                  編集
+                </Link>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

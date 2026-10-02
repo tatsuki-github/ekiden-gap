@@ -1,0 +1,159 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { rememberRace } from "@/lib/races/recent";
+import { supabase } from "@/lib/supabase/client";
+import type { RaceCategory } from "@/types/database";
+
+export function CreateRaceForm() {
+  const router = useRouter();
+  const [name, setName] = useState("");
+  const [category, setCategory] = useState<RaceCategory | "">("");
+  const [teams, setTeams] = useState(["", ""]);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const updateTeam = (index: number, value: string) => {
+    setTeams((prev) => prev.map((t, i) => (i === index ? value : t)));
+  };
+
+  const addTeam = () => {
+    setTeams((prev) => [...prev, ""]);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    const trimmedName = name.trim();
+    const trimmedTeams = teams.map((t) => t.trim()).filter(Boolean);
+
+    if (!trimmedName) {
+      setError("大会名を入力してください");
+      return;
+    }
+    if (!category) {
+      setError("カテゴリーを選択してください");
+      return;
+    }
+    if (trimmedTeams.length < 2) {
+      setError("チームは最低2つ必要です");
+      return;
+    }
+
+    setSubmitting(true);
+
+    const { data: race, error: raceError } = await supabase
+      .from("races")
+      .insert({ name: trimmedName, category })
+      .select("*")
+      .single();
+
+    if (raceError || !race) {
+      setError("大会の作成に失敗しました");
+      setSubmitting(false);
+      return;
+    }
+
+    const { error: teamsError } = await supabase.from("teams").insert(
+      trimmedTeams.map((teamName, index) => ({
+        race_id: race.id,
+        name: teamName,
+        display_order: index,
+      }))
+    );
+
+    if (teamsError) {
+      setError("チームの登録に失敗しました");
+      setSubmitting(false);
+      return;
+    }
+
+    rememberRace({
+      id: race.id,
+      name: race.name,
+      category: race.category,
+    });
+
+    router.push(`/races/${race.id}`);
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="mx-auto w-full max-w-md space-y-6 px-4 py-6">
+      <h2 className="text-lg font-bold tracking-tight">新しい大会を作成</h2>
+
+      <div className="space-y-2">
+        <label className="block text-sm font-medium" htmlFor="race-name">
+          大会名
+        </label>
+        <input
+          id="race-name"
+          type="text"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+          placeholder="荒玉中体連駅伝"
+          required
+        />
+      </div>
+
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium">カテゴリー</legend>
+        <label className="flex min-h-12 items-center gap-3 text-base">
+          <input
+            type="radio"
+            name="category"
+            value="male"
+            checked={category === "male"}
+            onChange={() => setCategory("male")}
+            className="h-5 w-5"
+          />
+          男子
+        </label>
+        <label className="flex min-h-12 items-center gap-3 text-base">
+          <input
+            type="radio"
+            name="category"
+            value="female"
+            checked={category === "female"}
+            onChange={() => setCategory("female")}
+            className="h-5 w-5"
+          />
+          女子
+        </label>
+      </fieldset>
+
+      <div className="space-y-3">
+        <p className="text-sm font-medium">参加チーム</p>
+        {teams.map((team, index) => (
+          <input
+            key={index}
+            type="text"
+            value={team}
+            onChange={(e) => updateTeam(index, e.target.value)}
+            className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+            placeholder={`チーム ${index + 1}`}
+          />
+        ))}
+        <button
+          type="button"
+          onClick={addTeam}
+          className="w-full rounded-lg border border-dashed border-zinc-400 px-3 py-3 text-base font-medium text-zinc-700 dark:text-zinc-200"
+        >
+          ＋ チーム追加
+        </button>
+      </div>
+
+      {error && <p className="text-sm text-red-600">{error}</p>}
+
+      <button
+        type="submit"
+        disabled={submitting}
+        className="w-full rounded-lg bg-zinc-900 px-4 py-4 text-lg font-semibold text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+      >
+        {submitting ? "作成中…" : "大会を作成"}
+      </button>
+    </form>
+  );
+}
