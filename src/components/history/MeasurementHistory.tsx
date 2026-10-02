@@ -4,6 +4,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PresetChips } from "@/components/measurement/PresetChips";
 import { isAdminName } from "@/lib/admin";
+import {
+  blockUserForObserver,
+  listBlockedDevices,
+  unblockDevice,
+} from "@/lib/device/block";
 import { calculateGap, formatGapInteger } from "@/lib/measurement/gap";
 import { isActivelyMeasuring } from "@/lib/measurement/presence";
 import { formatRelativeTimePast } from "@/lib/measurement/relativeTime";
@@ -62,6 +67,16 @@ export function MeasurementHistory({
   const [pendingDeleteSession, setPendingDeleteSession] =
     useState<MeasurementSession | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [pendingBlockSession, setPendingBlockSession] =
+    useState<MeasurementSession | null>(null);
+  const [blockingId, setBlockingId] = useState<string | null>(null);
+  const [blockError, setBlockError] = useState<string | null>(null);
+  const [blockedDevices, setBlockedDevices] = useState<
+    Awaited<ReturnType<typeof listBlockedDevices>>
+  >([]);
+  const [unblockingDeviceId, setUnblockingDeviceId] = useState<string | null>(
+    null
+  );
   const [highlightedSessionId, setHighlightedSessionId] = useState<
     string | null
   >(null);
@@ -181,6 +196,17 @@ export function MeasurementHistory({
   };
 
   const isAdmin = isAdminName(currentObserverName);
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setBlockedDevices([]);
+      return;
+    }
+    void listBlockedDevices().then(setBlockedDevices).catch(() => {
+      setBlockedDevices([]);
+    });
+  }, [isAdmin, pendingBlockSession, unblockingDeviceId]);
+
   const canDeleteSession = (session: MeasurementSession) => {
     if (isActivelyMeasuring(session)) return false;
     if (session.observer_id === currentObserverId) return true;
@@ -232,6 +258,53 @@ export function MeasurementHistory({
   const pendingDeleteIsOwn =
     pendingDeleteSession != null &&
     pendingDeleteSession.observer_id === currentObserverId;
+
+  const canBlockUser = (
+    session: MeasurementSession,
+    observer: Observer | undefined
+  ) => {
+    if (!isAdmin || !observer) return false;
+    if (isActivelyMeasuring(session)) return false;
+    if (session.observer_id === currentObserverId) return false;
+    if (isAdminName(observer.name)) return false;
+    return true;
+  };
+
+  const requestBlockUser = (
+    session: MeasurementSession,
+    observer: Observer | undefined
+  ) => {
+    if (!canBlockUser(session, observer)) return;
+    setBlockError(null);
+    setPendingBlockSession(session);
+  };
+
+  const confirmBlockUser = async () => {
+    const session = pendingBlockSession;
+    if (!session || !currentObserverName) return;
+    const observer = observersById[session.observer_id];
+    if (!canBlockUser(session, observer)) return;
+
+    setBlockingId(session.id);
+    setBlockError(null);
+    try {
+      await blockUserForObserver(
+        session.observer_id,
+        observer?.name ?? "",
+        currentObserverName
+      );
+      setPendingBlockSession(null);
+    } catch {
+      setBlockError("利用停止に失敗しました");
+    } finally {
+      setBlockingId(null);
+    }
+  };
+
+  const pendingBlockObserver =
+    pendingBlockSession != null
+      ? observersById[pendingBlockSession.observer_id] ?? null
+      : null;
 
   if (displaySessions.length === 0) {
     return (
@@ -341,19 +414,69 @@ export function MeasurementHistory({
               })}
             </ul>
 
-            {canDeleteSession(session) && (
-              <button
-                type="button"
-                disabled={deletingId === session.id}
-                onClick={() => requestDeleteSession(session)}
-                className="text-sm text-red-600 underline disabled:opacity-50"
-              >
-                {deletingId === session.id ? "削除中…" : "削除"}
-              </button>
+            {(canDeleteSession(session) ||
+              canBlockUser(session, observer)) && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                {canDeleteSession(session) && (
+                  <button
+                    type="button"
+                    disabled={deletingId === session.id}
+                    onClick={() => requestDeleteSession(session)}
+                    className="text-sm text-red-600 underline disabled:opacity-50"
+                  >
+                    {deletingId === session.id ? "削除中…" : "削除"}
+                  </button>
+                )}
+                {canBlockUser(session, observer) && (
+                  <button
+                    type="button"
+                    disabled={blockingId === session.id}
+                    onClick={() => requestBlockUser(session, observer)}
+                    className="text-sm text-amber-800 underline disabled:opacity-50 dark:text-amber-300"
+                  >
+                    {blockingId === session.id ? "停止中…" : "利用停止"}
+                  </button>
+                )}
+              </div>
             )}
           </div>
         );
       })}
+
+      {isAdmin && blockedDevices.length > 0 && (
+        <section className="space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">
+          <h3 className="text-sm font-semibold text-zinc-700 dark:text-zinc-200">
+            利用停止中
+          </h3>
+          <ul className="space-y-2">
+            {blockedDevices.map((row) => (
+              <li
+                key={row.device_id}
+                className="flex items-center justify-between gap-2 text-sm"
+              >
+                <span className="min-w-0 truncate">
+                  {row.display_name?.trim() || "（名前不明）"}
+                </span>
+                <button
+                  type="button"
+                  disabled={unblockingDeviceId === row.device_id}
+                  onClick={() => {
+                    setUnblockingDeviceId(row.device_id);
+                    void unblockDevice(row.device_id)
+                      .catch(() => undefined)
+                      .finally(() => setUnblockingDeviceId(null));
+                  }}
+                  className="shrink-0 text-xs font-medium text-zinc-600 underline dark:text-zinc-300"
+                >
+                  {unblockingDeviceId === row.device_id
+                    ? "解除中…"
+                    : "解除"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <ConfirmDialog
         open={pendingDeleteSession != null}
@@ -375,6 +498,27 @@ export function MeasurementHistory({
           if (deletingId) return;
           setPendingDeleteSession(null);
           setDeleteError(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={pendingBlockSession != null}
+        title="利用停止"
+        description={
+          blockError
+            ? blockError
+            : `「${pendingBlockObserver?.name ?? "不明"}」を利用停止にしますか？\nこの端末では今後、参加・計測ができなくなります。`
+        }
+        confirmLabel="利用停止にする"
+        confirming={
+          pendingBlockSession != null &&
+          blockingId === pendingBlockSession.id
+        }
+        onConfirm={() => void confirmBlockUser()}
+        onCancel={() => {
+          if (blockingId) return;
+          setPendingBlockSession(null);
+          setBlockError(null);
         }}
       />
 

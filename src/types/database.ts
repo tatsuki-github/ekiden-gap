@@ -53,6 +53,20 @@ export type DeviceProfile = {
   updated_at: string;
 };
 
+export type BlockedDevice = {
+  device_id: string;
+  display_name: string | null;
+  blocked_by: string;
+  created_at: string;
+};
+
+export type BlockedObserver = {
+  observer_id: string;
+  display_name: string | null;
+  blocked_by: string;
+  created_at: string;
+};
+
 export type MeasurementSession = {
   id: string;
   race_id: string;
