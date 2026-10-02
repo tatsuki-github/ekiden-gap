@@ -35,14 +35,13 @@ Production Worker: `https://ekiden-gap.tatsuki-tsuchiyama.workers.dev`
 
 Pushing to `main` runs [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) and deploys with OpenNext + Wrangler.
 
-Required GitHub Actions secrets:
+Required GitHub Actions secret:
 
 | Secret | Value |
 | --- | --- |
 | `CLOUDFLARE_API_TOKEN` | Cloudflare API token with **Edit Cloudflare Workers** |
-| `CLOUDFLARE_ACCOUNT_ID` | `7f6044d41f54f87fffabfbb1e4c16dfe` |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon (publishable) key |
+
+Account ID and Supabase publishable keys are set in the workflow.
 
 Manual deploy:
 
