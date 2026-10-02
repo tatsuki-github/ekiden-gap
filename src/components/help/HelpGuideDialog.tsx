@@ -166,12 +166,6 @@ export function HelpGuideDialog({ open, onClose }: HelpGuideDialogProps) {
               <li>
                 チームにはユニフォームのメイン色・アクセント色を設定できます（大会編集）
               </li>
-              <li>
-                管理者（土山竜輝）は、他人の計測の削除や、スパム端末の「利用停止」、大会の削除ができます
-              </li>
-              <li>
-                利用停止された端末では、参加・計測ができなくなります
-              </li>
             </ul>
           </section>
         </div>
