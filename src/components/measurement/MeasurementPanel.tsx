@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { calculateGap, formatGap } from "@/lib/measurement/gap";
 import { orderTeamsByPreviousMeasurement } from "@/lib/measurement/orderTeams";
 import type {
@@ -104,6 +104,9 @@ export function MeasurementPanel({
   const recordByTeamId = Object.fromEntries(
     records.map((r) => [r.team_id, r])
   );
+  const locationSectionRef = useRef<HTMLDivElement>(null);
+  const [needsLocationHint, setNeedsLocationHint] = useState(false);
+  const [locationPulse, setLocationPulse] = useState(0);
 
   const referenceRecord =
     records.find((r) => r.team_id === referenceTeamId) ??
@@ -124,6 +127,33 @@ export function MeasurementPanel({
   const isMeasuring = records.length > 0;
   const isPrep = records.length === 0;
   const hasLocation = locationMemo.trim().length > 0;
+  const locationRequired = isPrep && !hasLocation;
+
+  useEffect(() => {
+    if (hasLocation) setNeedsLocationHint(false);
+  }, [hasLocation]);
+
+  const promptForLocation = () => {
+    setNeedsLocationHint(true);
+    setLocationPulse((n) => n + 1);
+    locationSectionRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+  };
+
+  const handleLocationSelect = (value: string) => {
+    setNeedsLocationHint(false);
+    onLocationMemoChange(value);
+  };
+
+  const handleTeamTap = (teamId: string) => {
+    if (locationRequired) {
+      promptForLocation();
+      return;
+    }
+    onTapTeam(teamId);
+  };
 
   const liveGapLabel = useLiveGapFromReference(
     referenceTimestamp,
@@ -135,14 +165,56 @@ export function MeasurementPanel({
   return (
     <div className="space-y-5">
       {isPrep && (
-        <div className="space-y-2">
-          <p className="block text-sm font-medium">地点</p>
+        <div
+          ref={locationSectionRef}
+          className={
+            needsLocationHint
+              ? "space-y-2 rounded-xl border-2 border-amber-500 bg-amber-50 p-3 transition-colors dark:border-amber-400 dark:bg-amber-950/40"
+              : "space-y-2"
+          }
+        >
+          <div className="flex items-baseline justify-between gap-2">
+            <p
+              className={
+                needsLocationHint
+                  ? "text-sm font-semibold text-amber-900 dark:text-amber-100"
+                  : "text-sm font-medium"
+              }
+            >
+              地点
+              {!hasLocation && (
+                <span className="ml-1 font-normal text-zinc-500">（必須）</span>
+              )}
+            </p>
+            {hasLocation && (
+              <p className="text-xs font-medium text-zinc-500">
+                {locationMemo.trim()}
+              </p>
+            )}
+          </div>
           <LocationSelect
             options={locationPresets}
             value={locationMemo}
-            onSelect={onLocationMemoChange}
+            onSelect={handleLocationSelect}
             onAddOption={onAddLocationPreset}
+            emphasize={!hasLocation && needsLocationHint}
+            pulseKey={locationPulse}
           />
+          <p
+            role="status"
+            aria-live="assertive"
+            className={
+              needsLocationHint
+                ? "text-sm font-semibold text-amber-900 dark:text-amber-100"
+                : "text-xs text-zinc-500"
+            }
+          >
+            {needsLocationHint
+              ? "先に地点を選んでから、チームをタップしてください"
+              : hasLocation
+                ? "地点を選んだら、通過チームをタップして計測開始"
+                : "計測を始める前に、地点を選んでください"}
+          </p>
         </div>
       )}
 
@@ -183,11 +255,19 @@ export function MeasurementPanel({
 
       <div className="space-y-2">
         <div className="flex items-end justify-between gap-2">
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          <p
+            className={
+              locationRequired
+                ? needsLocationHint
+                  ? "text-sm font-semibold text-amber-800 dark:text-amber-200"
+                  : "text-sm text-zinc-500"
+                : "text-sm text-zinc-600 dark:text-zinc-400"
+            }
+          >
             {isPrep
               ? hasLocation
                 ? "選手が通過したらタップして計測開始"
-                : "地点を選んでからタップしてください"
+                : "地点選択後にタップできます"
               : "選手が通過したらタップ"}
           </p>
           {liveGapLabel && referenceName && (
@@ -200,7 +280,13 @@ export function MeasurementPanel({
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div
+          className={
+            locationRequired
+              ? "grid grid-cols-2 gap-2 opacity-55 transition-opacity"
+              : "grid grid-cols-2 gap-2"
+          }
+        >
           {orderedTeams.map((team) => {
             const record = recordByTeamId[team.id];
             const measured = Boolean(record);
@@ -221,10 +307,7 @@ export function MeasurementPanel({
                 measured={measured}
                 gapLabel={gapLabel}
                 isReference={isReference}
-                onTap={() => {
-                  if (isPrep && !hasLocation) return;
-                  onTapTeam(team.id);
-                }}
+                onTap={() => handleTeamTap(team.id)}
               />
             );
           })}

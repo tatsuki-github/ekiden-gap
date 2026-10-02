@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PresetChips } from "./PresetChips";
 
 type LocationSelectProps = {
@@ -8,6 +8,9 @@ type LocationSelectProps = {
   value: string;
   onSelect: (label: string) => void;
   onAddOption: (label: string) => void | Promise<void>;
+  emphasize?: boolean;
+  /** Increment to re-trigger a brief pulse animation. */
+  pulseKey?: number;
 };
 
 export function LocationSelect({
@@ -15,11 +18,21 @@ export function LocationSelect({
   value,
   onSelect,
   onAddOption,
+  emphasize = false,
+  pulseKey = 0,
 }: LocationSelectProps) {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pulsing, setPulsing] = useState(false);
+
+  useEffect(() => {
+    if (pulseKey <= 0) return;
+    setPulsing(true);
+    const timer = window.setTimeout(() => setPulsing(false), 700);
+    return () => window.clearTimeout(timer);
+  }, [pulseKey]);
 
   const trimmedValue = value.trim();
   const customSelected =
@@ -55,15 +68,28 @@ export function LocationSelect({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
+      <div
+        className={
+          pulsing
+            ? "flex flex-wrap items-center gap-2 rounded-lg outline outline-2 outline-offset-2 outline-amber-500 dark:outline-amber-400"
+            : "flex flex-wrap items-center gap-2"
+        }
+      >
         {chipOptions.length > 0 ? (
           <PresetChips
             options={chipOptions}
             value={value}
             onSelect={onSelect}
+            emphasize={emphasize}
           />
         ) : (
-          <p className="text-xs text-zinc-500">
+          <p
+            className={
+              emphasize
+                ? "text-sm font-medium text-amber-800 dark:text-amber-200"
+                : "text-xs text-zinc-500"
+            }
+          >
             地点を追加して選んでください
           </p>
         )}
@@ -76,7 +102,11 @@ export function LocationSelect({
           }}
           aria-label="地点を追加"
           aria-expanded={adding}
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-dashed border-zinc-400 text-lg font-medium text-zinc-700 dark:border-zinc-500 dark:text-zinc-200"
+          className={
+            emphasize
+              ? "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-dashed border-amber-500 text-lg font-medium text-amber-800 dark:border-amber-400 dark:text-amber-100"
+              : "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-dashed border-zinc-400 text-lg font-medium text-zinc-700 dark:border-zinc-500 dark:text-zinc-200"
+          }
         >
           +
         </button>
