@@ -1,6 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import {
+  ANONYMOUS_DISPLAY_NAME,
+  isAnonymousName,
+} from "@/lib/device/profile";
 import type { Observer } from "@/types/database";
 
 type ObserverSetupProps = {
@@ -43,11 +47,22 @@ export function ObserverSetup({
     }
   };
 
+  const joinAnonymous = async () => {
+    // Always create a fresh observer — never attach to another 「匿名」.
+    await joinNew(ANONYMOUS_DISPLAY_NAME);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
     if (!trimmedName) {
       setError("計測者名を入力してください");
+      return;
+    }
+
+    // Typed 「匿名」 behaves like the anonymous join button.
+    if (isAnonymousName(trimmedName)) {
+      await joinNew(ANONYMOUS_DISPLAY_NAME);
       return;
     }
 
@@ -133,6 +148,17 @@ export function ObserverSetup({
       >
         {submitting ? "参加中…" : "参加する"}
       </button>
+      <button
+        type="button"
+        disabled={submitting}
+        onClick={() => void joinAnonymous()}
+        className="w-full rounded-lg border border-zinc-300 px-4 py-3.5 text-base font-medium text-zinc-700 disabled:opacity-50 dark:border-zinc-600 dark:text-zinc-200"
+      >
+        {submitting ? "参加中…" : "匿名で参加"}
+      </button>
+      <p className="text-center text-xs text-zinc-500">
+        匿名でも、あとから名前を設定できます
+      </p>
     </form>
   );
 }
