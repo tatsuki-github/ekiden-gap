@@ -12,6 +12,10 @@ import {
   bindDeviceToObserver,
   findObserverForDevice,
 } from "@/lib/device/bindObserver";
+import {
+  isCurrentDeviceBlocked,
+  isObserverBlocked,
+} from "@/lib/device/block";
 import { getOrCreateDeviceId } from "@/lib/device/id";
 import {
   renameDeviceUser,
@@ -65,10 +69,28 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   const [observerName, setObserverName] = useState<string | null>(null);
   const [locationMemo, setLocationMemo] = useState("");
   const [joined, setJoined] = useState(false);
+  const [accessBlocked, setAccessBlocked] = useState(false);
   const [activeTab, setActiveTab] = useState<RaceTab>("measure");
   const [focusSessionId, setFocusSessionId] = useState<string | null>(null);
 
   const realtime = useRaceRealtime(raceId);
+
+  const ensureParticipationAllowed = useCallback(
+    async (targetObserverId?: string) => {
+      if (await isCurrentDeviceBlocked()) {
+        setAccessBlocked(true);
+        throw new Error("Device blocked");
+      }
+      if (
+        targetObserverId &&
+        (await isObserverBlocked(targetObserverId))
+      ) {
+        setAccessBlocked(true);
+        throw new Error("Observer blocked");
+      }
+    },
+    []
+  );
 
   const handleFocusHandled = useCallback(() => {
     setFocusSessionId(null);
@@ -84,6 +106,8 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     async (name: string) => {
       const trimmed = name.trim();
       if (!trimmed) throw new Error("Name is required");
+
+      await ensureParticipationAllowed();
 
       const id = crypto.randomUUID();
       const { data, error } = await supabase
@@ -114,11 +138,13 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       setLocationMemo("");
       applyJoinedObserver(created);
     },
-    [raceId, applyJoinedObserver]
+    [raceId, applyJoinedObserver, ensureParticipationAllowed]
   );
 
   const handleJoinExisting = useCallback(
     async (observer: Observer) => {
+      await ensureParticipationAllowed(observer.id);
+
       const { data, error } = await supabase
         .from("observers")
         .select("*")
@@ -137,7 +163,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       setLocationMemo(memo);
       applyJoinedObserver(confirmed);
     },
-    [raceId, applyJoinedObserver]
+    [raceId, applyJoinedObserver, ensureParticipationAllowed]
   );
 
   const handleRenameUser = useCallback(
@@ -209,6 +235,12 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       // Ensure a device id cookie exists before any join/auto-resume.
       getOrCreateDeviceId();
 
+      if (await isCurrentDeviceBlocked()) {
+        setAccessBlocked(true);
+        setLoading(false);
+        return;
+      }
+
       const { data: raceData, error } = await supabase
         .from("races")
         .select("*")
@@ -258,6 +290,11 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       setCommentPresets(comments);
 
       if (knownObserver) {
+        if (await isObserverBlocked(knownObserver.id)) {
+          setAccessBlocked(true);
+          setLoading(false);
+          return;
+        }
         await Promise.all([
           bindDeviceToObserver(raceId, knownObserver.id),
           saveDeviceProfileName(knownObserver.name),
@@ -267,6 +304,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         applyJoinedObserver(knownObserver);
       } else if (profileName) {
         // Reuse the user's global name — no need to ask again for another race.
+        await ensureParticipationAllowed();
         const id = crypto.randomUUID();
         const { data: createdData, error: createError } = await supabase
           .from("observers")
@@ -296,7 +334,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     }
 
     void load();
-  }, [raceId, applyJoinedObserver]);
+  }, [raceId, applyJoinedObserver, ensureParticipationAllowed]);
 
   // Keep local observer list in sync with realtime observer map
   useEffect(() => {
@@ -321,6 +359,20 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       <div className="mx-auto flex min-h-[50vh] w-full max-w-md flex-col justify-center gap-4 px-4 text-zinc-700">
         <HomeLink />
         <p>大会が見つかりません</p>
+      </div>
+    );
+  }
+
+  if (accessBlocked) {
+    return (
+      <div className="mx-auto flex min-h-[50vh] w-full max-w-md flex-col justify-center gap-4 px-4 text-zinc-700 dark:text-zinc-200">
+        <HomeLink />
+        <div className="space-y-2">
+          <h2 className="text-lg font-bold">利用停止中</h2>
+          <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
+            この端末では大会への参加・計測ができません。管理者にお問い合わせください。
+          </p>
+        </div>
       </div>
     );
   }
