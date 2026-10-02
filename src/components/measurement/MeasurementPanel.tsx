@@ -209,7 +209,16 @@ export function MeasurementPanel({
       )}
 
       {records.length > 0 && (
-        <UndoButton disabled={records.length === 0} onUndo={onUndo} />
+        <div className="grid grid-cols-2 gap-2">
+          <UndoButton disabled={records.length === 0} onUndo={onUndo} />
+          <button
+            type="button"
+            onClick={onComplete}
+            className="w-full rounded-lg border-2 border-zinc-800 px-3 py-3 text-base font-semibold dark:border-zinc-200"
+          >
+            計測終了
+          </button>
+        </div>
       )}
 
       <div className="space-y-2">
@@ -254,16 +263,6 @@ export function MeasurementPanel({
           })}
         </div>
       </div>
-
-      {records.length > 0 && (
-        <button
-          type="button"
-          onClick={onComplete}
-          className="mt-4 w-full rounded-lg border-2 border-zinc-800 px-4 py-4 text-lg font-semibold dark:border-zinc-200"
-        >
-          計測終了
-        </button>
-      )}
     </div>
   );
 }
