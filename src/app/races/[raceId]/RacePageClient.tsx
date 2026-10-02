@@ -354,15 +354,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     );
   }
 
-  if (notFound || !race) {
-    return (
-      <div className="mx-auto flex min-h-[50vh] w-full max-w-md flex-col justify-center gap-4 px-4 text-zinc-700">
-        <HomeLink />
-        <p>大会が見つかりません</p>
-      </div>
-    );
-  }
-
   if (accessBlocked) {
     return (
       <div className="mx-auto flex min-h-[50vh] w-full max-w-md flex-col justify-center gap-4 px-4 text-zinc-700 dark:text-zinc-200">
@@ -373,6 +364,15 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             この端末では大会への参加・計測ができません。管理者にお問い合わせください。
           </p>
         </div>
+      </div>
+    );
+  }
+
+  if (notFound || !race) {
+    return (
+      <div className="mx-auto flex min-h-[50vh] w-full max-w-md flex-col justify-center gap-4 px-4 text-zinc-700">
+        <HomeLink />
+        <p>大会が見つかりません</p>
       </div>
     );
   }
