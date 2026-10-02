@@ -83,26 +83,28 @@ export function RaceBrowser() {
               key={race.id}
               className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700"
             >
-              <div className="mb-3">
-                <p className="text-lg font-semibold">{race.name}</p>
+              <div className="mb-3 space-y-1">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="min-w-0 text-lg font-semibold leading-snug">
+                    {race.name}
+                  </p>
+                  <Link
+                    href={`/races/${race.id}/edit`}
+                    className="inline-flex shrink-0 items-center py-0.5 text-xs font-medium text-zinc-500 underline-offset-2 hover:text-zinc-700 hover:underline dark:text-zinc-400 dark:hover:text-zinc-200"
+                  >
+                    編集
+                  </Link>
+                </div>
                 <p className="text-sm text-zinc-500">
                   {categoryLabel(race.category)}
                 </p>
               </div>
-              <div className="flex gap-2">
-                <Link
-                  href={`/races/${race.id}`}
-                  className="inline-flex min-h-11 flex-1 items-center justify-center rounded-lg bg-zinc-900 px-3 text-sm font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900"
-                >
-                  参加する
-                </Link>
-                <Link
-                  href={`/races/${race.id}/edit`}
-                  className="inline-flex min-h-11 flex-1 items-center justify-center rounded-lg border border-zinc-400 px-3 text-sm font-semibold text-zinc-800 dark:border-zinc-500 dark:text-zinc-100"
-                >
-                  編集
-                </Link>
-              </div>
+              <Link
+                href={`/races/${race.id}`}
+                className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-zinc-900 px-3 text-sm font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900"
+              >
+                参加する
+              </Link>
             </li>
           ))}
         </ul>
