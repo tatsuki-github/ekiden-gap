@@ -382,14 +382,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             </h1>
             <p className="text-xs text-zinc-500">{categoryLabel}</p>
           </div>
-          {activeTab === "display" && (
-            <Link
-              href={`/races/${raceId}/edit`}
-              className="inline-flex shrink-0 items-center py-1 text-xs font-medium text-zinc-500 underline-offset-2 hover:text-zinc-700 hover:underline dark:text-zinc-400 dark:hover:text-zinc-200"
-            >
-              大会を編集
-            </Link>
-          )}
         </div>
 
         <div
