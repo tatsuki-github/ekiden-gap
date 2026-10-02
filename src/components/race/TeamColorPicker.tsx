@@ -144,7 +144,7 @@ export function TeamColorPicker({
                   <span className="w-8 shrink-0 text-[10px] leading-tight text-zinc-500">
                     {row.hue}
                   </span>
-                  <div className="grid flex-1 grid-cols-5 gap-1.5">
+                  <div className="grid flex-1 grid-cols-10 gap-1">
                     {row.shades.map((shade) => {
                       const selected = value === shade.value;
                       const dark =
