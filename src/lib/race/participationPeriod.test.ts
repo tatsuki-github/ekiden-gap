@@ -3,7 +3,7 @@ import {
   canMeasureDuringPeriod,
   fromHourLocalInputValue,
   getParticipationPeriodStatus,
-  participationClosedMessage,
+  participationPracticeMessage,
   toHourLocalInputValue,
   truncateToLocalHour,
   validateParticipationPeriod,
@@ -96,16 +96,16 @@ describe("participationPeriod", () => {
     ).toBeNull();
   });
 
-  it("explains why measurement is closed", () => {
-    const message = participationClosedMessage(
+  it("explains why measurement is practice-only", () => {
+    const message = participationPracticeMessage(
       {
         participation_starts_at: "2026-10-03T10:00:00.000Z",
         participation_ends_at: "2026-10-03T12:00:00.000Z",
       },
       new Date("2026-10-03T09:00:00.000Z")
     );
-    expect(message).toContain("から開始できます");
-    expect(message).toContain("表示のみ");
+    expect(message).toContain("練習計測");
+    expect(message).toContain("保存されません");
   });
 
   it("truncateToLocalHour clears sub-hour fields", () => {

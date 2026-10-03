@@ -80,7 +80,8 @@ export function formatParticipationDateTime(iso: string): string {
   }).format(truncateToLocalHour(date));
 }
 
-export function participationClosedMessage(
+/** Banner when measurement is practice-only (outside participation period). */
+export function participationPracticeMessage(
   period: ParticipationPeriod,
   now: Date = new Date()
 ): string | null {
@@ -88,12 +89,20 @@ export function participationClosedMessage(
   if (status === "open" || status === "unrestricted") return null;
 
   if (status === "not_started" && period.participation_starts_at) {
-    return `計測は ${formatParticipationDateTime(period.participation_starts_at)} から開始できます。表示のみご利用ください。`;
+    return `計測開始は ${formatParticipationDateTime(period.participation_starts_at)} です。いまは練習計測ができ、表示にも出ますが保存されません。`;
   }
   if (status === "ended" && period.participation_ends_at) {
-    return `計測期間は ${formatParticipationDateTime(period.participation_ends_at)} に終了しました。表示のみご利用ください。`;
+    return `計測期間は ${formatParticipationDateTime(period.participation_ends_at)} に終了しました。いまは練習計測ができ、表示にも出ますが保存されません。`;
   }
-  return "現在は計測期間外です。表示のみご利用ください。";
+  return "現在は計測期間外です。練習計測ができ、表示にも出ますが保存されません。";
+}
+
+/** @deprecated Prefer participationPracticeMessage — measurement is still allowed as practice. */
+export function participationClosedMessage(
+  period: ParticipationPeriod,
+  now: Date = new Date()
+): string | null {
+  return participationPracticeMessage(period, now);
 }
 
 export function validateParticipationPeriod(
