@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   canMeasureDuringPeriod,
+  commitParticipationPeriodFormValues,
   formatParticipationPeriodRange,
   fromHourLocalInputValue,
   getParticipationPeriodStatus,
@@ -117,6 +118,26 @@ describe("participationPeriod", () => {
         "2026-10-03T09:00:00.000Z"
       )
     ).toBeNull();
+  });
+
+  it("prefers mirrored React state over a reverted DOM value", () => {
+    const form = {
+      elements: {
+        namedItem: () => null,
+      },
+    } as unknown as HTMLFormElement;
+
+    // When DOM cannot be read, fallback (React onInput state) is used.
+    // Real HTMLInputElement + reverted .value is covered by e2e.
+    expect(
+      commitParticipationPeriodFormValues(form, {
+        rawStarts: "2039-05-20T09:00",
+        rawEnds: "2039-05-20T12:00",
+      })
+    ).toEqual({
+      rawStarts: "2039-05-20T09:00",
+      rawEnds: "2039-05-20T12:00",
+    });
   });
 
   it("formats a participation period range in Japan time", () => {

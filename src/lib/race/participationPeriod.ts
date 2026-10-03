@@ -210,6 +210,18 @@ export function validateParticipationPeriod(
   return null;
 }
 
+function inputElementValue(
+  el: Element | RadioNodeList | null
+): string {
+  if (
+    typeof HTMLInputElement !== "undefined" &&
+    el instanceof HTMLInputElement
+  ) {
+    return el.value;
+  }
+  return "";
+}
+
 /** Read datetime-local values from a form (native value, not React state). */
 export function readParticipationPeriodFormValues(form: HTMLFormElement): {
   rawStarts: string;
@@ -218,15 +230,19 @@ export function readParticipationPeriodFormValues(form: HTMLFormElement): {
   const starts = form.elements.namedItem("participation_starts_at");
   const ends = form.elements.namedItem("participation_ends_at");
   return {
-    rawStarts: starts instanceof HTMLInputElement ? starts.value : "",
-    rawEnds: ends instanceof HTMLInputElement ? ends.value : "",
+    rawStarts: inputElementValue(starts),
+    rawEnds: inputElementValue(ends),
   };
 }
 
 /**
- * Read period fields for submit. Prefer live DOM values; fall back to mirrored
- * React state (onInput). Do not blur first — on some mobile browsers blur
- * cancels an open datetime picker and reverts the value.
+ * Read period fields for submit.
+ *
+ * Prefer mirrored React state (`fallback`) over the live DOM. On long edit
+ * forms (e.g. 荒玉 with many teams), scrolling to the save button often
+ * dismisses a mobile datetime picker and reverts the DOM to the old value
+ * without firing input events — while onInput has already updated React state.
+ *
  * Call synchronously before any setState/await.
  */
 export function commitParticipationPeriodFormValues(
@@ -235,7 +251,7 @@ export function commitParticipationPeriodFormValues(
 ): { rawStarts: string; rawEnds: string } {
   const fromDom = readParticipationPeriodFormValues(form);
   return {
-    rawStarts: fromDom.rawStarts || fallback?.rawStarts || "",
-    rawEnds: fromDom.rawEnds || fallback?.rawEnds || "",
+    rawStarts: fallback?.rawStarts || fromDom.rawStarts || "",
+    rawEnds: fallback?.rawEnds || fromDom.rawEnds || "",
   };
 }

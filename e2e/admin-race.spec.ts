@@ -149,6 +149,62 @@ test.describe("admin create / edit race", () => {
     ).toBeVisible({ timeout: 15_000 });
   });
 
+  test("DOM revert after onInput still saves new period (荒玉 scroll case)", async ({
+    page,
+  }) => {
+    // Long forms: dismissing a mobile datetime picker can revert the DOM to the
+    // old value without input events, while React state still holds the new one.
+    const created = await createRaceViaApi({
+      name: `[e2e] DOM revert ${Date.now()}`,
+      startsAt: "2026-10-14T02:00:00.000Z",
+      endsAt: "2026-10-14T04:00:00.000Z",
+      teams: Array.from({ length: 15 }, (_, i) => `校${i + 1}`),
+    });
+    createdRaceIds.push(created.raceId);
+
+    deviceId = await seedDeviceAsAdmin(page);
+    await page.goto(`/races/${created.raceId}/edit`);
+    await expect(page.getByRole("button", { name: "変更を保存" })).toBeVisible({
+      timeout: 30_000,
+    });
+
+    await page.locator("#participation-starts-at").evaluate((el) => {
+      const input = el as HTMLInputElement;
+      input.value = "2039-05-20T09:00";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await page.locator("#participation-ends-at").evaluate((el) => {
+      const input = el as HTMLInputElement;
+      input.value = "2039-05-20T12:00";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    await page.getByText("定型コメント").scrollIntoViewIfNeeded();
+    // Revert DOM only (no input events) — like a cancelled mobile picker.
+    await page.locator("#participation-starts-at").evaluate((el) => {
+      (el as HTMLInputElement).value = "2026-10-14T11:00";
+    });
+    await page.locator("#participation-ends-at").evaluate((el) => {
+      (el as HTMLInputElement).value = "2026-10-14T13:00";
+    });
+
+    await page.getByRole("button", { name: "変更を保存" }).click();
+    await expect(page).toHaveURL(new RegExp(`/races/${created.raceId}$`), {
+      timeout: 60_000,
+    });
+
+    const supabase = createServiceClient();
+    const { data } = await supabase
+      .from("races")
+      .select("participation_starts_at, participation_ends_at")
+      .eq("id", created.raceId)
+      .single();
+    expect(data?.participation_starts_at).toMatch(/^2039-05-20T00:00:00/);
+    expect(data?.participation_ends_at).toMatch(/^2039-05-20T03:00:00/);
+  });
+
   test("soft-nav reopen after save shows new period (not stale form)", async ({
     page,
   }) => {
@@ -255,11 +311,18 @@ test.describe("admin create / edit race", () => {
       timeout: 30_000,
     });
 
+    // Dispatch input so React state tracks picker values (DOM-only set is not enough).
     await page.locator("#participation-starts-at").evaluate((el) => {
-      (el as HTMLInputElement).value = "2030-02-01T09:30";
+      const input = el as HTMLInputElement;
+      input.value = "2030-02-01T09:30";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await page.locator("#participation-ends-at").evaluate((el) => {
-      (el as HTMLInputElement).value = "2030-02-01T12:45";
+      const input = el as HTMLInputElement;
+      input.value = "2030-02-01T12:45";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
     });
 
     await page.getByRole("button", { name: "変更を保存" }).click();
