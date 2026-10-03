@@ -88,24 +88,26 @@ test.describe("admin create / edit race", () => {
       .select("participation_starts_at, participation_ends_at")
       .eq("id", created.raceId)
       .single();
-    expect(data?.participation_starts_at).toBeTruthy();
-    expect(data?.participation_ends_at).toBeTruthy();
-    // datetime-local is wall time in Asia/Tokyo (playwright timezone).
-    const start = new Date(data!.participation_starts_at as string);
-    const tokyo = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Tokyo",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      hour12: false,
-    }).formatToParts(start);
-    const part = (type: string) =>
-      tokyo.find((p) => p.type === type)?.value ?? "";
-    expect(part("year")).toBe("2030");
-    expect(part("month")).toBe("01");
-    expect(part("day")).toBe("15");
-    expect(Number(part("hour"))).toBe(9);
+    // Japan 09:00 / 12:00 must persist as 00:00Z / 03:00Z regardless of host TZ.
+    expect(data?.participation_starts_at).toMatch(/^2030-01-15T00:00:00/);
+    expect(data?.participation_ends_at).toMatch(/^2030-01-15T03:00:00/);
+
+    await page.goto("/");
+    await expect(
+      page.getByText("2030年1月15日 9:00 〜 2030年1月15日 12:00", {
+        exact: false,
+      })
+    ).toBeVisible({ timeout: 15_000 });
+
+    // Re-open edit and confirm the inputs show the saved Japan-time values.
+    await page.goto(`/races/${created.raceId}/edit`);
+    await expect(page.getByText("大会を編集")).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("#participation-starts-at")).toHaveValue(
+      "2030-01-15T09:00"
+    );
+    await expect(page.locator("#participation-ends-at")).toHaveValue(
+      "2030-01-15T12:00"
+    );
   });
 
   test("blanking an existing team name is rejected", async ({ page }) => {

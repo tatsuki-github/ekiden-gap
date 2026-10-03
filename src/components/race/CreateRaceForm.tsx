@@ -7,6 +7,7 @@ import { resolveDeviceProfileName } from "@/lib/device/profile";
 import { categoryBadgeClassName } from "@/lib/race/category";
 import {
   fromHourLocalInputValue,
+  readParticipationPeriodFormValues,
   validateParticipationPeriod,
 } from "@/lib/race/participationPeriod";
 import { supabase } from "@/lib/supabase/client";
@@ -20,8 +21,6 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [category, setCategory] = useState<RaceCategory | "">("");
-  const [participationStartsAt, setParticipationStartsAt] = useState("");
-  const [participationEndsAt, setParticipationEndsAt] = useState("");
   const [teams, setTeams] = useState(["", ""]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,11 +39,7 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
 
     // Capture before any await — React nulls synthetic event.currentTarget.
     const form = e.currentTarget;
-    const formData = new FormData(form);
-    const rawStarts = String(formData.get("participation_starts_at") ?? "");
-    const rawEnds = String(formData.get("participation_ends_at") ?? "");
-    setParticipationStartsAt(rawStarts);
-    setParticipationEndsAt(rawEnds);
+    const { rawStarts, rawEnds } = readParticipationPeriodFormValues(form);
     const startsAt = fromHourLocalInputValue(rawStarts);
     const endsAt = fromHourLocalInputValue(rawEnds);
     const periodError = validateParticipationPeriod(startsAt, endsAt);
@@ -176,35 +171,27 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
         </p>
         <div className="space-y-2">
           <label className="block text-sm" htmlFor="participation-starts-at">
-            開始
+            開始（日本時間）
           </label>
           <input
             id="participation-starts-at"
             name="participation_starts_at"
             type="datetime-local"
             step={3600}
-            value={participationStartsAt}
-            onChange={(e) => setParticipationStartsAt(e.target.value)}
-            onInput={(e) =>
-              setParticipationStartsAt((e.target as HTMLInputElement).value)
-            }
+            defaultValue=""
             className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
           />
         </div>
         <div className="space-y-2">
           <label className="block text-sm" htmlFor="participation-ends-at">
-            終了
+            終了（日本時間）
           </label>
           <input
             id="participation-ends-at"
             name="participation_ends_at"
             type="datetime-local"
             step={3600}
-            value={participationEndsAt}
-            onChange={(e) => setParticipationEndsAt(e.target.value)}
-            onInput={(e) =>
-              setParticipationEndsAt((e.target as HTMLInputElement).value)
-            }
+            defaultValue=""
             className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
           />
         </div>
