@@ -1,7 +1,8 @@
 import type { MeasurementRecord, Team } from "@/types/database";
 
 /**
- * 直前の計測の通過順（measured_at_ms ASC）でチームを並べる。
+ * 直前の完了計測の通過順（measured_at_ms ASC）でチームを並べる。
+ * 計測中はこの順番を固定し、完了後の「次の計測」から反映する。
  * 前回に含まれないチームは末尾に display_order 順で置く。
  */
 export function orderTeamsByPreviousMeasurement(

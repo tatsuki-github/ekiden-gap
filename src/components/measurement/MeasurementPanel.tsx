@@ -53,43 +53,6 @@ function useLiveGapFromReference(
   return formatGap(calculateGap(nowMs, referenceTimestamp));
 }
 
-function orderTeamsByGap(
-  teams: Team[],
-  previousRecords: MeasurementRecord[] | null,
-  records: LocalMeasurementRecord[],
-  referenceTimestamp: number | null
-): Team[] {
-  const baseOrder = orderTeamsByPreviousMeasurement(teams, previousRecords);
-  if (records.length === 0 || referenceTimestamp == null) {
-    return baseOrder;
-  }
-
-  const recordByTeamId = Object.fromEntries(
-    records.map((r) => [r.team_id, r])
-  );
-  const measured: Team[] = [];
-  const unmeasured: Team[] = [];
-
-  for (const team of baseOrder) {
-    if (recordByTeamId[team.id]) measured.push(team);
-    else unmeasured.push(team);
-  }
-
-  measured.sort((a, b) => {
-    const gapA = calculateGap(
-      recordByTeamId[a.id].measured_at_ms,
-      referenceTimestamp
-    );
-    const gapB = calculateGap(
-      recordByTeamId[b.id].measured_at_ms,
-      referenceTimestamp
-    );
-    return gapA - gapB;
-  });
-
-  return [...measured, ...unmeasured];
-}
-
 export function MeasurementPanel({
   locationMemo,
   onLocationMemoChange,
@@ -123,12 +86,17 @@ export function MeasurementPanel({
     ? teamMap[referenceRecord.team_id]?.name ?? "基準"
     : null;
 
-  const orderedTeams = orderTeamsByGap(
-    teams,
-    previousRecords,
-    records,
-    referenceTimestamp
-  );
+  // Freeze button order for the whole in-progress measurement so taps never
+  // reshuffle cards. After complete, the next prep screen uses this session
+  // as previousRecords and picks up the new pass order.
+  const prepOrder = orderTeamsByPreviousMeasurement(teams, previousRecords);
+  const orderSnapshotRef = useRef<Team[] | null>(null);
+  if (records.length === 0) {
+    orderSnapshotRef.current = null;
+  } else if (orderSnapshotRef.current == null) {
+    orderSnapshotRef.current = prepOrder;
+  }
+  const orderedTeams = orderSnapshotRef.current ?? prepOrder;
 
   const isMeasuring = records.length > 0;
   const isPrep = records.length === 0;
