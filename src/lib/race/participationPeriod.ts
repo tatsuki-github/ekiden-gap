@@ -164,8 +164,31 @@ export function getParticipationPeriodStatus(
 
   if (!hasStart && !hasEnd) return "unrestricted";
   if (hasStart && now.getTime() < startsAt!.getTime()) return "not_started";
-  if (hasEnd && now.getTime() >= endsAt!.getTime()) return "ended";
+  // End minute is inclusive: 11:15 means open through 11:15:59.999.
+  if (hasEnd && now.getTime() >= endsAt!.getTime() + 60_000) return "ended";
   return "open";
+}
+
+/** Milliseconds until the next start/end boundary, or null if none soon. */
+export function msUntilParticipationBoundary(
+  period: ParticipationPeriod,
+  now: Date = new Date()
+): number | null {
+  const nowMs = now.getTime();
+  const candidates: number[] = [];
+  if (period.participation_starts_at) {
+    const start = new Date(period.participation_starts_at).getTime();
+    if (!Number.isNaN(start) && start > nowMs) candidates.push(start - nowMs);
+  }
+  if (period.participation_ends_at) {
+    const end = new Date(period.participation_ends_at).getTime();
+    // Inclusive end flips to ended at end + 1 minute.
+    if (!Number.isNaN(end) && end + 60_000 > nowMs) {
+      candidates.push(end + 60_000 - nowMs);
+    }
+  }
+  if (candidates.length === 0) return null;
+  return Math.min(...candidates);
 }
 
 export function canMeasureDuringPeriod(
@@ -317,8 +340,16 @@ export function commitParticipationPeriodFormValues(
   fallback?: { rawStarts?: string; rawEnds?: string }
 ): { rawStarts: string; rawEnds: string } {
   const fromDom = readParticipationPeriodFormValues(form);
+  // Prefer fallback whenever provided (including "") so clearing a period is
+  // not overwritten by a stale/reverted DOM value.
   return {
-    rawStarts: fallback?.rawStarts || fromDom.rawStarts || "",
-    rawEnds: fallback?.rawEnds || fromDom.rawEnds || "",
+    rawStarts:
+      fallback && "rawStarts" in fallback
+        ? (fallback.rawStarts ?? "")
+        : fromDom.rawStarts || "",
+    rawEnds:
+      fallback && "rawEnds" in fallback
+        ? (fallback.rawEnds ?? "")
+        : fromDom.rawEnds || "",
   };
 }

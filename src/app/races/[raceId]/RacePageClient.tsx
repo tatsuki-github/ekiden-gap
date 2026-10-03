@@ -28,6 +28,7 @@ import {
 } from "@/lib/device/profile";
 import {
   canMeasureDuringPeriod,
+  msUntilParticipationBoundary,
   participationPracticeMessage,
 } from "@/lib/race/participationPeriod";
 import { categoryBadgeClassName, categoryLabel } from "@/lib/race/category";
@@ -102,12 +103,42 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     ? canMeasureDuringPeriod(race, new Date(nowMs))
     : true;
 
+  const periodStartsAt = race?.participation_starts_at ?? null;
+  const periodEndsAt = race?.participation_ends_at ?? null;
+
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
+    let timeoutId: number | undefined;
+    let intervalId: number | undefined;
+
+    const tick = () => setNowMs(Date.now());
+
+    const armBoundaryWakeup = () => {
+      if (timeoutId != null) window.clearTimeout(timeoutId);
+      const ms = msUntilParticipationBoundary(
+        {
+          participation_starts_at: periodStartsAt,
+          participation_ends_at: periodEndsAt,
+        },
+        new Date()
+      );
+      if (ms == null) return;
+      // Wake a little after the boundary so status flips reliably.
+      timeoutId = window.setTimeout(() => {
+        tick();
+        armBoundaryWakeup();
+      }, Math.max(250, ms + 50));
+    };
+
+    tick();
+    armBoundaryWakeup();
+    // Backup poll for clock drift / missed timers while the tab is open.
+    intervalId = window.setInterval(tick, 30_000);
+
+    return () => {
+      if (timeoutId != null) window.clearTimeout(timeoutId);
+      if (intervalId != null) window.clearInterval(intervalId);
+    };
+  }, [periodStartsAt, periodEndsAt]);
 
   useEffect(() => {
     const refreshRacePeriod = async () => {
@@ -614,12 +645,14 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             onUndo={() => {
               void measurement.undo();
             }}
-            onComplete={() => {
-              void measurement
+            onComplete={() =>
+              measurement
                 .complete()
                 .then((completed) => {
                   if (completed) {
-                    if (canPersist) {
+                    // Use the same persist decision complete() used, not a
+                    // possibly-stale render-time canPersist closure.
+                    if (completed.persisted) {
                       realtime.upsertSessionLocally(
                         completed.session,
                         completed.records
@@ -640,8 +673,8 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
                 })
                 .catch(() => {
                   // Keep the measure tab open so the user can retry sync / complete.
-                });
-            }}
+                })
+            }
             onRetrySync={(recordId) => {
               void measurement.retrySync(recordId);
             }}

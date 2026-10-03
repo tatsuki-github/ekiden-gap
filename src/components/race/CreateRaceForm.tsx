@@ -1,13 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { isAdminName } from "@/lib/admin";
 import { resolveDeviceProfileName } from "@/lib/device/profile";
 import { categoryBadgeClassName } from "@/lib/race/category";
 import {
+  applyParticipationPeriodFieldEdit,
   commitParticipationPeriodFormValues,
   fromHourLocalInputValue,
   validateParticipationPeriod,
+  type ParticipationPeriodField,
 } from "@/lib/race/participationPeriod";
 import { supabase } from "@/lib/supabase/client";
 import type { RaceCategory } from "@/types/database";
@@ -19,6 +21,11 @@ type CreateRaceFormProps = {
 export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
   const [name, setName] = useState("");
   const [category, setCategory] = useState<RaceCategory | "">("");
+  const [participationStartsAt, setParticipationStartsAt] = useState("");
+  const [participationEndsAt, setParticipationEndsAt] = useState("");
+  const [periodInputKey, setPeriodInputKey] = useState(0);
+  const trustedPeriodRef = useRef({ rawStarts: "", rawEnds: "" });
+  const periodFocusBaselineRef = useRef({ starts: "", ends: "" });
   const [teams, setTeams] = useState(["", ""]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,18 +38,58 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
     setTeams((prev) => [...prev, ""]);
   };
 
+  const handlePeriodFocus = (field: ParticipationPeriodField) => {
+    periodFocusBaselineRef.current[field] =
+      field === "starts"
+        ? trustedPeriodRef.current.rawStarts
+        : trustedPeriodRef.current.rawEnds;
+  };
+
+  const handlePeriodEdit = (field: ParticipationPeriodField, value: string) => {
+    const draftKey = field === "starts" ? "rawStarts" : "rawEnds";
+    if (
+      periodFocusBaselineRef.current[field] === "" &&
+      trustedPeriodRef.current[draftKey] !== "" &&
+      value !== trustedPeriodRef.current[draftKey]
+    ) {
+      periodFocusBaselineRef.current[field] =
+        trustedPeriodRef.current[draftKey];
+    }
+
+    const result = applyParticipationPeriodFieldEdit(
+      trustedPeriodRef.current,
+      field,
+      value,
+      periodFocusBaselineRef.current[field]
+    );
+    if (!result.accepted) {
+      setParticipationStartsAt(trustedPeriodRef.current.rawStarts);
+      setParticipationEndsAt(trustedPeriodRef.current.rawEnds);
+      setPeriodInputKey((key) => key + 1);
+      return;
+    }
+    trustedPeriodRef.current = result.draft;
+    if (field === "starts") setParticipationStartsAt(value);
+    else setParticipationEndsAt(value);
+  };
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submitting) return;
 
-    // Capture + blur before setState/await so native pickers commit.
     const form = e.currentTarget;
-    const { rawStarts, rawEnds } = commitParticipationPeriodFormValues(form);
+    const { rawStarts, rawEnds } = commitParticipationPeriodFormValues(form, {
+      rawStarts: trustedPeriodRef.current.rawStarts,
+      rawEnds: trustedPeriodRef.current.rawEnds,
+    });
     const startsAt = fromHourLocalInputValue(rawStarts);
     const endsAt = fromHourLocalInputValue(rawEnds);
     const periodError = validateParticipationPeriod(startsAt, endsAt);
 
     setError(null);
+    trustedPeriodRef.current = { rawStarts, rawEnds };
+    setParticipationStartsAt(rawStarts);
+    setParticipationEndsAt(rawEnds);
     setSubmitting(true);
 
     try {
@@ -175,17 +222,23 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
       <div className="space-y-3">
         <p className="text-sm font-medium">参加期間（計測できる時間）</p>
         <p className="text-xs text-zinc-500">
-          日本時間で設定します（分まで可）。未設定の場合はいつでも計測・保存できます。期間外は練習計測ができ、表示にも出ますが保存されず、再読み込みすると消えます。
+          日本時間で設定します（分まで可。終了時刻のその分まで計測できます）。未設定の場合はいつでも計測・保存できます。期間外は練習計測ができ、表示にも出ますが保存されず、再読み込みすると消えます。
         </p>
         <div className="space-y-2">
           <label className="block text-sm" htmlFor="participation-starts-at">
             開始（日本時間）
           </label>
           <input
+            key={`starts-${periodInputKey}`}
             id="participation-starts-at"
             name="participation_starts_at"
             type="datetime-local"
-            defaultValue=""
+            value={participationStartsAt}
+            onFocus={() => handlePeriodFocus("starts")}
+            onInput={(e) =>
+              handlePeriodEdit("starts", (e.target as HTMLInputElement).value)
+            }
+            onChange={(e) => handlePeriodEdit("starts", e.target.value)}
             className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
           />
         </div>
@@ -194,10 +247,16 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
             終了（日本時間）
           </label>
           <input
+            key={`ends-${periodInputKey}`}
             id="participation-ends-at"
             name="participation_ends_at"
             type="datetime-local"
-            defaultValue=""
+            value={participationEndsAt}
+            onFocus={() => handlePeriodFocus("ends")}
+            onInput={(e) =>
+              handlePeriodEdit("ends", (e.target as HTMLInputElement).value)
+            }
+            onChange={(e) => handlePeriodEdit("ends", e.target.value)}
             className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
           />
         </div>
