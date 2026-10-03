@@ -35,43 +35,44 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
-
-    // Capture before any await — React nulls synthetic event.currentTarget.
-    const form = e.currentTarget;
-    const { rawStarts, rawEnds } = readParticipationPeriodFormValues(form);
-    const startsAt = fromHourLocalInputValue(rawStarts);
-    const endsAt = fromHourLocalInputValue(rawEnds);
-    const periodError = validateParticipationPeriod(startsAt, endsAt);
-
-    const profileName = await resolveDeviceProfileName();
-    if (!isAdminName(profileName)) {
-      setError("大会の作成は管理者のみ実行できます");
-      return;
-    }
-
-    const trimmedName = name.trim();
-    const trimmedTeams = teams.map((t) => t.trim()).filter(Boolean);
-
-    if (!trimmedName) {
-      setError("大会名を入力してください");
-      return;
-    }
-    if (!category) {
-      setError("カテゴリーを選択してください");
-      return;
-    }
-    if (periodError) {
-      setError(periodError);
-      return;
-    }
-    if (trimmedTeams.length < 2) {
-      setError("チームは最低2つ必要です");
-      return;
-    }
-
     setSubmitting(true);
+
     try {
+      // Capture before any await — React nulls synthetic event.currentTarget.
+      const form = e.currentTarget;
+      const { rawStarts, rawEnds } = readParticipationPeriodFormValues(form);
+      const startsAt = fromHourLocalInputValue(rawStarts);
+      const endsAt = fromHourLocalInputValue(rawEnds);
+      const periodError = validateParticipationPeriod(startsAt, endsAt);
+
+      const profileName = await resolveDeviceProfileName();
+      if (!isAdminName(profileName)) {
+        setError("大会の作成は管理者のみ実行できます");
+        return;
+      }
+
+      const trimmedName = name.trim();
+      const trimmedTeams = teams.map((t) => t.trim()).filter(Boolean);
+
+      if (!trimmedName) {
+        setError("大会名を入力してください");
+        return;
+      }
+      if (!category) {
+        setError("カテゴリーを選択してください");
+        return;
+      }
+      if (periodError) {
+        setError(periodError);
+        return;
+      }
+      if (trimmedTeams.length < 2) {
+        setError("チームは最低2つ必要です");
+        return;
+      }
+
       const { data: race, error: raceError } = await supabase
         .from("races")
         .insert({
@@ -112,7 +113,11 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="mx-auto w-full max-w-md space-y-6 px-4 py-6">
+    <form
+      noValidate
+      onSubmit={handleSubmit}
+      className="mx-auto w-full max-w-md space-y-6 px-4 py-6"
+    >
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-lg font-bold tracking-tight">新しい大会を作成</h2>
         {onCancel && (
@@ -180,7 +185,6 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
             id="participation-starts-at"
             name="participation_starts_at"
             type="datetime-local"
-            step={3600}
             defaultValue=""
             className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
           />
@@ -193,7 +197,6 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
             id="participation-ends-at"
             name="participation_ends_at"
             type="datetime-local"
-            step={3600}
             defaultValue=""
             className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
           />

@@ -110,6 +110,48 @@ test.describe("admin create / edit race", () => {
     );
   });
 
+  test("save works when period inputs include minutes (many teams)", async ({
+    page,
+  }) => {
+    // Mobile pickers often leave non-zero minutes. step=3600 used to block
+    // submit with no UI change — especially on long forms like 荒玉 (15 teams).
+    const created = await createRaceViaApi({
+      name: `[e2e] 分付き期間 ${Date.now()}`,
+      startsAt: futureIso(10),
+      endsAt: futureIso(20),
+      teams: Array.from({ length: 15 }, (_, i) => `校${i + 1}`),
+    });
+    createdRaceIds.push(created.raceId);
+
+    deviceId = await seedDeviceAsAdmin(page);
+    await page.goto(`/races/${created.raceId}/edit`);
+    await expect(page.getByRole("button", { name: "変更を保存" })).toBeVisible({
+      timeout: 30_000,
+    });
+
+    await page.locator("#participation-starts-at").evaluate((el) => {
+      (el as HTMLInputElement).value = "2030-02-01T09:30";
+    });
+    await page.locator("#participation-ends-at").evaluate((el) => {
+      (el as HTMLInputElement).value = "2030-02-01T12:45";
+    });
+
+    await page.getByRole("button", { name: "変更を保存" }).click();
+    await expect(page).toHaveURL(new RegExp(`/races/${created.raceId}$`), {
+      timeout: 60_000,
+    });
+
+    const supabase = createServiceClient();
+    const { data } = await supabase
+      .from("races")
+      .select("participation_starts_at, participation_ends_at")
+      .eq("id", created.raceId)
+      .single();
+    // Minutes are truncated to the Japan-time hour.
+    expect(data?.participation_starts_at).toMatch(/^2030-02-01T00:00:00/);
+    expect(data?.participation_ends_at).toMatch(/^2030-02-01T03:00:00/);
+  });
+
   test("blanking an existing team name is rejected", async ({ page }) => {
     const created = await createRaceViaApi({
       name: `[e2e] 空チーム名 ${Date.now()}`,

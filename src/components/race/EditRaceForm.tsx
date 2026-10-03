@@ -321,62 +321,64 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
     e.preventDefault();
     if (submitting || deleting) return;
     setError(null);
-
-    // Capture before any await — React nulls synthetic event.currentTarget.
-    // Read native datetime-local values (uncontrolled) so picker changes stick.
-    const form = e.currentTarget;
-    const { rawStarts, rawEnds } = readParticipationPeriodFormValues(form);
-    setParticipationStartsAt(rawStarts);
-    setParticipationEndsAt(rawEnds);
-    const startsAt = fromHourLocalInputValue(rawStarts);
-    const endsAt = fromHourLocalInputValue(rawEnds);
-    const periodError = validateParticipationPeriod(startsAt, endsAt);
-
-    const profileName = await resolveDeviceProfileName();
-    if (!isAdminName(profileName)) {
-      setError("大会の編集は管理者のみ実行できます");
-      return;
-    }
-
-    const trimmedName = name.trim();
-    const blankExistingTeam = teams.find(
-      (t) => Boolean(t.id) && t.name.trim().length === 0
-    );
-    if (blankExistingTeam) {
-      setError(
-        "チーム名を空にできません。不要なチームは削除ボタンで消してください"
-      );
-      return;
-    }
-
-    const trimmedTeams = teams
-      .map((t) => ({
-        id: t.id,
-        name: t.name.trim(),
-        color: t.color,
-        accentColor: t.accentColor,
-      }))
-      .filter((t) => t.name.length > 0);
-
-    if (!trimmedName) {
-      setError("大会名を入力してください");
-      return;
-    }
-    if (!category) {
-      setError("カテゴリーを選択してください");
-      return;
-    }
-    if (periodError) {
-      setError(periodError);
-      return;
-    }
-    if (trimmedTeams.length < 2) {
-      setError("チームは最低2つ必要です");
-      return;
-    }
-
+    // Show feedback immediately — do not await anything first.
+    // Native datetime-local step validation used to block submit with no UI change.
     setSubmitting(true);
+
     try {
+      // Capture before any await — React nulls synthetic event.currentTarget.
+      // Read native datetime-local values (uncontrolled) so picker changes stick.
+      const form = e.currentTarget;
+      const { rawStarts, rawEnds } = readParticipationPeriodFormValues(form);
+      setParticipationStartsAt(rawStarts);
+      setParticipationEndsAt(rawEnds);
+      const startsAt = fromHourLocalInputValue(rawStarts);
+      const endsAt = fromHourLocalInputValue(rawEnds);
+      const periodError = validateParticipationPeriod(startsAt, endsAt);
+
+      const profileName = await resolveDeviceProfileName();
+      if (!isAdminName(profileName)) {
+        setError("大会の編集は管理者のみ実行できます");
+        return;
+      }
+
+      const trimmedName = name.trim();
+      const blankExistingTeam = teams.find(
+        (t) => Boolean(t.id) && t.name.trim().length === 0
+      );
+      if (blankExistingTeam) {
+        setError(
+          "チーム名を空にできません。不要なチームは削除ボタンで消してください"
+        );
+        return;
+      }
+
+      const trimmedTeams = teams
+        .map((t) => ({
+          id: t.id,
+          name: t.name.trim(),
+          color: t.color,
+          accentColor: t.accentColor,
+        }))
+        .filter((t) => t.name.length > 0);
+
+      if (!trimmedName) {
+        setError("大会名を入力してください");
+        return;
+      }
+      if (!category) {
+        setError("カテゴリーを選択してください");
+        return;
+      }
+      if (periodError) {
+        setError(periodError);
+        return;
+      }
+      if (trimmedTeams.length < 2) {
+        setError("チームは最低2つ必要です");
+        return;
+      }
+
       const originalIds = teams
         .map((t) => t.id)
         .filter((id): id is string => Boolean(id));
@@ -553,6 +555,7 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
 
   return (
     <form
+      noValidate
       onSubmit={handleSubmit}
       className="mx-auto w-full max-w-md space-y-6 px-4 py-8"
     >
@@ -613,7 +616,6 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
             id="participation-starts-at"
             name="participation_starts_at"
             type="datetime-local"
-            step={3600}
             defaultValue={participationStartsAt}
             className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
           />
@@ -627,7 +629,6 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
             id="participation-ends-at"
             name="participation_ends_at"
             type="datetime-local"
-            step={3600}
             defaultValue={participationEndsAt}
             className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
           />
