@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getMeasurementStartedAtMs,
   msUntilAutoCompleteTimeout,
@@ -28,7 +28,7 @@ type MeasurementPanelProps = {
   referenceTeamId: string | null;
   onTapTeam: (teamId: string) => void;
   onUndo: () => void;
-  onComplete: () => void;
+  onComplete: () => void | Promise<unknown>;
   onRetrySync: (recordId: string) => void;
 };
 
@@ -147,6 +147,15 @@ export function MeasurementPanel({
     }
   }, [records.length]);
 
+  const runAutoComplete = useCallback(() => {
+    if (autoCompleteLockRef.current) return;
+    autoCompleteLockRef.current = true;
+    void Promise.resolve(onComplete()).catch(() => {
+      // Allow timeout / all-teams paths to retry after a failed complete.
+      autoCompleteLockRef.current = false;
+    });
+  }, [onComplete]);
+
   // All teams tapped → finish automatically.
   useEffect(() => {
     const prevCount = previousRecordCountRef.current;
@@ -157,9 +166,8 @@ export function MeasurementPanel({
     // Only fire on the transition into "all tapped" (not on every render).
     if (prevCount >= teams.length) return;
 
-    autoCompleteLockRef.current = true;
-    onComplete();
-  }, [records, teams.length, onComplete]);
+    runAutoComplete();
+  }, [records, teams.length, runAutoComplete]);
 
   // 10 minutes after the first tap → finish automatically.
   useEffect(() => {
@@ -170,13 +178,11 @@ export function MeasurementPanel({
     if (delay == null) return;
 
     const timer = window.setTimeout(() => {
-      if (autoCompleteLockRef.current) return;
-      autoCompleteLockRef.current = true;
-      onComplete();
+      runAutoComplete();
     }, delay);
 
     return () => window.clearTimeout(timer);
-  }, [records, onComplete]);
+  }, [records, runAutoComplete]);
 
   const promptForLocation = () => {
     setNeedsLocationHint(true);

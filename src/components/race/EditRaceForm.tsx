@@ -681,7 +681,7 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
       <div className="space-y-3">
         <p className="text-sm font-medium">参加期間（計測できる時間）</p>
         <p className="text-xs text-zinc-500">
-          日本時間で設定します（分まで可）。未設定の場合はいつでも計測・保存できます。期間外は練習計測ができ、表示にも出ますが保存されず、再読み込みすると消えます。
+          日本時間で設定します（分まで可。終了時刻のその分まで計測できます）。未設定の場合はいつでも計測・保存できます。期間外は練習計測ができ、表示にも出ますが保存されず、再読み込みすると消えます。
         </p>
         <div className="space-y-2">
           <label className="block text-sm" htmlFor="participation-starts-at">

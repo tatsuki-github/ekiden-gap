@@ -6,6 +6,7 @@ import {
   formatParticipationPeriodRange,
   fromHourLocalInputValue,
   getParticipationPeriodStatus,
+  msUntilParticipationBoundary,
   participationPracticeMessage,
   toHourLocalInputValue,
   tokyoHourToIso,
@@ -49,9 +50,34 @@ describe("participationPeriod", () => {
     expect(getParticipationPeriodStatus(period)).toBe("open");
     expect(canMeasureDuringPeriod(period)).toBe(true);
 
+    // End minute is inclusive: still open at the labeled end second.
     vi.setSystemTime(new Date("2026-10-03T09:00:00.000Z"));
+    expect(getParticipationPeriodStatus(period)).toBe("open");
+    expect(canMeasureDuringPeriod(period)).toBe(true);
+
+    vi.setSystemTime(new Date("2026-10-03T09:00:59.999Z"));
+    expect(getParticipationPeriodStatus(period)).toBe("open");
+
+    vi.setSystemTime(new Date("2026-10-03T09:01:00.000Z"));
     expect(getParticipationPeriodStatus(period)).toBe("ended");
     expect(canMeasureDuringPeriod(period)).toBe(false);
+  });
+
+  it("schedules the next participation boundary wake-up", () => {
+    const period = {
+      participation_starts_at: "2026-10-03T06:00:00.000Z",
+      participation_ends_at: "2026-10-03T09:00:00.000Z",
+    };
+    expect(
+      msUntilParticipationBoundary(period, new Date("2026-10-03T05:59:00.000Z"))
+    ).toBe(60_000);
+    // Inclusive end flips one minute after the labeled end.
+    expect(
+      msUntilParticipationBoundary(period, new Date("2026-10-03T08:59:30.000Z"))
+    ).toBe(90_000);
+    expect(
+      msUntilParticipationBoundary(period, new Date("2026-10-03T09:01:00.000Z"))
+    ).toBeNull();
   });
 
   it("supports open-ended windows with only start or only end", () => {
@@ -124,12 +150,18 @@ describe("participationPeriod", () => {
   it("prefers mirrored React state over a reverted DOM value", () => {
     const form = {
       elements: {
-        namedItem: () => null,
+        namedItem: (name: string) => {
+          if (name === "participation_starts_at") {
+            return { value: "2026-10-14T11:00" } as HTMLInputElement;
+          }
+          if (name === "participation_ends_at") {
+            return { value: "2026-10-14T13:00" } as HTMLInputElement;
+          }
+          return null;
+        },
       },
     } as unknown as HTMLFormElement;
 
-    // When DOM cannot be read, fallback (React onInput state) is used.
-    // Real HTMLInputElement + reverted .value is covered by e2e.
     expect(
       commitParticipationPeriodFormValues(form, {
         rawStarts: "2039-05-20T09:00",
@@ -139,6 +171,14 @@ describe("participationPeriod", () => {
       rawStarts: "2039-05-20T09:00",
       rawEnds: "2039-05-20T12:00",
     });
+
+    // Explicit empty fallback clears the period even if DOM still has a value.
+    expect(
+      commitParticipationPeriodFormValues(form, {
+        rawStarts: "",
+        rawEnds: "",
+      })
+    ).toEqual({ rawStarts: "", rawEnds: "" });
   });
 
   it("ignores mobile picker cancel that restores the pre-focus value", () => {

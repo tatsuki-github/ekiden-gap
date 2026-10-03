@@ -21,6 +21,7 @@ type UseMeasurement = {
   complete: () => Promise<{
     session: MeasurementSession;
     records: MeasurementRecord[];
+    persisted: boolean;
   } | null>;
   startNew: () => Promise<void>;
   retrySync: (recordId: string) => Promise<void>;
@@ -257,33 +258,25 @@ export function useMeasurement({
 
     const sessionId = session.id;
 
+    // Keep heartbeats while backgrounded so other open race pages do not
+    // settle this session as stale after ~45s. Do not auto-complete on
+    // pagehide — mobile browsers fire it when switching apps.
     const beat = () => {
-      if (document.visibilityState !== "visible") return;
       void touchPresence(sessionId);
     };
 
     beat();
     const timer = window.setInterval(beat, MEASURING_HEARTBEAT_MS);
 
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        void touchPresence(sessionId);
-      }
-    };
-
-    const onPageHide = () => {
+    const onBeforeUnload = () => {
       leaveMeasuringSession();
     };
 
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("pagehide", onPageHide);
-    window.addEventListener("beforeunload", onPageHide);
+    window.addEventListener("beforeunload", onBeforeUnload);
 
     return () => {
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("pagehide", onPageHide);
-      window.removeEventListener("beforeunload", onPageHide);
+      window.removeEventListener("beforeunload", onBeforeUnload);
     };
   }, [session, touchPresence, leaveMeasuringSession]);
 
@@ -438,8 +431,9 @@ export function useMeasurement({
     if (recordsRef.current.length === 0) return null;
 
     const completedAt = new Date().toISOString();
+    const shouldPersist = persistRef.current;
 
-    if (persistRef.current) {
+    if (shouldPersist) {
       const { data, error } = await supabase
         .from("measurement_sessions")
         .update({
@@ -481,7 +475,7 @@ export function useMeasurement({
     };
 
     clearLocalMeasurement();
-    return { session: completed, records };
+    return { session: completed, records, persisted: shouldPersist };
   }, [clearLocalMeasurement]);
 
   const startNew = useCallback(async () => {
