@@ -180,13 +180,33 @@ export async function openHelp(page: Page): Promise<void> {
   await expect(page.getByRole("dialog", { name: "使い方" })).toBeVisible();
 }
 
+/** Absolute instant `hoursFromNow` from now, truncated to the UTC hour. */
 export function futureIso(hoursFromNow: number): string {
-  const date = new Date();
-  date.setMinutes(0, 0, 0);
-  date.setHours(date.getHours() + hoursFromNow);
+  const ms = Date.now() + hoursFromNow * 3_600_000;
+  const date = new Date(ms);
+  date.setUTCMinutes(0, 0, 0);
   return date.toISOString();
 }
 
 export function pastIso(hoursAgo: number): string {
   return futureIso(-hoursAgo);
+}
+
+/** `datetime-local` value for Japan time, `hoursFromNow` from now (hour-truncated). */
+export function tokyoLocalInputHoursFromNow(hoursFromNow: number): string {
+  const ms = Date.now() + hoursFromNow * 3_600_000;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tokyo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(new Date(ms));
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value;
+  let hour = Number(get("hour"));
+  if (hour === 24) hour = 0;
+  return `${get("year")}-${get("month")}-${get("day")}T${String(hour).padStart(2, "0")}:00`;
 }

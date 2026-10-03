@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { isAdminName } from "@/lib/admin";
 import { resolveDeviceProfileName } from "@/lib/device/profile";
 import { categoryBadgeClassName } from "@/lib/race/category";
@@ -18,7 +17,6 @@ type CreateRaceFormProps = {
 };
 
 export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
-  const router = useRouter();
   const [name, setName] = useState("");
   const [category, setCategory] = useState<RaceCategory | "">("");
   const [teams, setTeams] = useState(["", ""]);
@@ -105,7 +103,8 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
         return;
       }
 
-      router.replace(`/races/${race.id}`);
+      window.location.assign(`/races/${race.id}`);
+      return;
     } catch {
       setError("大会の作成に失敗しました");
     } finally {

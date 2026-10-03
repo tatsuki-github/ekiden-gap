@@ -8,6 +8,7 @@ import {
   futureIso,
   seedDeviceAsAdmin,
   seedDeviceAsUser,
+  tokyoLocalInputHoursFromNow,
 } from "./helpers";
 
 test.describe("admin create / edit race", () => {
@@ -146,6 +147,93 @@ test.describe("admin create / edit race", () => {
         exact: false,
       })
     ).toBeVisible({ timeout: 15_000 });
+  });
+
+  test("soft-nav reopen after save shows new period (not stale form)", async ({
+    page,
+  }) => {
+    const created = await createRaceViaApi({
+      name: `[e2e] softnav期間 ${Date.now()}`,
+      startsAt: "2026-10-14T02:00:00.000Z",
+      endsAt: "2026-10-14T04:00:00.000Z",
+      teams: ["西", "東"],
+    });
+    createdRaceIds.push(created.raceId);
+
+    deviceId = await seedDeviceAsAdmin(page);
+    await page.goto("/");
+    await page
+      .locator("li")
+      .filter({ hasText: `[e2e] softnav期間` })
+      .getByRole("link", { name: "編集" })
+      .click();
+    await expect(page.getByRole("button", { name: "変更を保存" })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.locator("#participation-starts-at")).toHaveValue(
+      "2026-10-14T11:00"
+    );
+
+    await page.locator("#participation-starts-at").fill("2035-06-01T09:00");
+    await page.locator("#participation-ends-at").fill("2035-06-01T12:00");
+    await page.getByRole("button", { name: "変更を保存" }).click();
+    await expect(page).toHaveURL(new RegExp(`/races/${created.raceId}$`), {
+      timeout: 60_000,
+    });
+    await expect(
+      page.getByText("参加期間: 2035年6月1日 9:00 〜 2035年6月1日 12:00", {
+        exact: false,
+      })
+    ).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole("link", { name: /ホーム/ }).click();
+    await page
+      .locator("li")
+      .filter({ hasText: `[e2e] softnav期間` })
+      .getByRole("link", { name: "編集" })
+      .click();
+    await expect(page.locator("#participation-starts-at")).toHaveValue(
+      "2035-06-01T09:00",
+      { timeout: 30_000 }
+    );
+    await expect(page.locator("#participation-ends-at")).toHaveValue(
+      "2035-06-01T12:00"
+    );
+  });
+
+  test("editing period to include now leaves practice mode", async ({
+    page,
+  }) => {
+    const created = await createRaceViaApi({
+      name: `[e2e] 期間モード ${Date.now()}`,
+      startsAt: futureIso(24),
+      endsAt: futureIso(48),
+      teams: ["A", "B"],
+    });
+    createdRaceIds.push(created.raceId);
+
+    deviceId = await seedDeviceAsAdmin(page);
+    await page.goto(`/races/${created.raceId}/edit`);
+    await expect(page.getByRole("button", { name: "変更を保存" })).toBeVisible({
+      timeout: 30_000,
+    });
+
+    await page
+      .locator("#participation-starts-at")
+      .fill(tokyoLocalInputHoursFromNow(-1));
+    await page
+      .locator("#participation-ends-at")
+      .fill(tokyoLocalInputHoursFromNow(2));
+    await page.getByRole("button", { name: "変更を保存" }).click();
+    await expect(page).toHaveURL(new RegExp(`/races/${created.raceId}$`), {
+      timeout: 60_000,
+    });
+
+    await expect(page.getByRole("tab", { name: "計測", exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByRole("tab", { name: "計測（練習）" })).toHaveCount(0);
+    await expect(page.getByText("練習計測モード")).toHaveCount(0);
   });
 
   test("save works when period inputs include minutes (many teams)", async ({
