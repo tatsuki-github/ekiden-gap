@@ -153,7 +153,7 @@ test.describe("admin create / edit race", () => {
     page,
   }) => {
     // Long forms: dismissing a mobile datetime picker can revert the DOM to the
-    // old value without input events, while React state still holds the new one.
+    // old value — sometimes with a late change event that overwrites React state.
     const created = await createRaceViaApi({
       name: `[e2e] DOM revert ${Date.now()}`,
       startsAt: "2026-10-14T02:00:00.000Z",
@@ -168,12 +168,14 @@ test.describe("admin create / edit race", () => {
       timeout: 30_000,
     });
 
+    await page.locator("#participation-starts-at").focus();
     await page.locator("#participation-starts-at").evaluate((el) => {
       const input = el as HTMLInputElement;
       input.value = "2039-05-20T09:00";
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
+    await page.locator("#participation-ends-at").focus();
     await page.locator("#participation-ends-at").evaluate((el) => {
       const input = el as HTMLInputElement;
       input.value = "2039-05-20T12:00";
@@ -182,12 +184,18 @@ test.describe("admin create / edit race", () => {
     });
 
     await page.getByText("定型コメント").scrollIntoViewIfNeeded();
-    // Revert DOM only (no input events) — like a cancelled mobile picker.
+    // Revert DOM + late change/input (mobile picker cancel on scroll-to-save).
     await page.locator("#participation-starts-at").evaluate((el) => {
-      (el as HTMLInputElement).value = "2026-10-14T11:00";
+      const input = el as HTMLInputElement;
+      input.value = "2026-10-14T11:00";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await page.locator("#participation-ends-at").evaluate((el) => {
-      (el as HTMLInputElement).value = "2026-10-14T13:00";
+      const input = el as HTMLInputElement;
+      input.value = "2026-10-14T13:00";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
     });
 
     await page.getByRole("button", { name: "変更を保存" }).click();

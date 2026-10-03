@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  applyParticipationPeriodFieldEdit,
   canMeasureDuringPeriod,
   commitParticipationPeriodFormValues,
   formatParticipationPeriodRange,
@@ -138,6 +139,38 @@ describe("participationPeriod", () => {
       rawStarts: "2039-05-20T09:00",
       rawEnds: "2039-05-20T12:00",
     });
+  });
+
+  it("ignores mobile picker cancel that restores the pre-focus value", () => {
+    const afterPick = applyParticipationPeriodFieldEdit(
+      { rawStarts: "2026-10-14T11:00", rawEnds: "2026-10-14T13:00" },
+      "starts",
+      "2039-05-20T09:00",
+      "2026-10-14T11:00"
+    );
+    expect(afterPick.accepted).toBe(true);
+    expect(afterPick.draft.rawStarts).toBe("2039-05-20T09:00");
+
+    const afterCancel = applyParticipationPeriodFieldEdit(
+      afterPick.draft,
+      "starts",
+      "2026-10-14T11:00",
+      "2026-10-14T11:00"
+    );
+    expect(afterCancel.accepted).toBe(false);
+    expect(afterCancel.draft.rawStarts).toBe("2039-05-20T09:00");
+  });
+
+  it("allows intentionally selecting the original value again", () => {
+    // User focuses empty/new baseline equal to current trusted — no prior pick.
+    const result = applyParticipationPeriodFieldEdit(
+      { rawStarts: "2026-10-14T11:00", rawEnds: "2026-10-14T13:00" },
+      "starts",
+      "2026-10-14T11:00",
+      "2026-10-14T11:00"
+    );
+    expect(result.accepted).toBe(true);
+    expect(result.draft.rawStarts).toBe("2026-10-14T11:00");
   });
 
   it("formats a participation period range in Japan time", () => {

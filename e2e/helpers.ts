@@ -23,6 +23,18 @@ export function createServiceClient(): SupabaseClient {
   });
 }
 
+function cookieDomain(): string {
+  const base = process.env.E2E_BASE_URL;
+  if (base) {
+    try {
+      return new URL(base).hostname;
+    } catch {
+      /* fall through */
+    }
+  }
+  return "localhost";
+}
+
 export async function seedDeviceAsAdmin(
   page: Page,
   deviceId = randomUUID()
@@ -31,7 +43,7 @@ export async function seedDeviceAsAdmin(
     {
       name: "ekiden_device_id",
       value: deviceId,
-      domain: "localhost",
+      domain: cookieDomain(),
       path: "/",
     },
   ]);
@@ -58,7 +70,7 @@ export async function seedDeviceAsUser(
     {
       name: "ekiden_device_id",
       value: deviceId,
-      domain: "localhost",
+      domain: cookieDomain(),
       path: "/",
     },
   ]);
