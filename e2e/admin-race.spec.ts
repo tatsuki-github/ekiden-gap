@@ -123,11 +123,15 @@ test.describe("admin create / edit race", () => {
 
     // Race name + two teams are the first text inputs on the edit form.
     await page.locator('input[type="text"]').nth(2).fill("");
-    await page.getByRole("button", { name: "変更を保存" }).click();
+    const saveButton = page.getByRole("button", { name: "変更を保存" });
+    await saveButton.click();
     await expect(
       page.getByText("チーム名を空にできません", { exact: false })
     ).toBeVisible();
     expect(page.url()).toContain("/edit");
+    // Validation failures must leave the save button pressable.
+    await expect(saveButton).toBeEnabled();
+    await expect(saveButton).toHaveText("変更を保存");
   });
 
   test("admin profile name is recognized", async () => {

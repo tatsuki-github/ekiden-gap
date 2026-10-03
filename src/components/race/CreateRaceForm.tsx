@@ -71,41 +71,44 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
     }
 
     setSubmitting(true);
+    try {
+      const { data: race, error: raceError } = await supabase
+        .from("races")
+        .insert({
+          name: trimmedName,
+          category,
+          participation_starts_at: startsAt,
+          participation_ends_at: endsAt,
+        })
+        .select("*")
+        .single();
 
-    const { data: race, error: raceError } = await supabase
-      .from("races")
-      .insert({
-        name: trimmedName,
-        category,
-        participation_starts_at: startsAt,
-        participation_ends_at: endsAt,
-      })
-      .select("*")
-      .single();
+      if (raceError || !race) {
+        setError("大会の作成に失敗しました");
+        return;
+      }
 
-    if (raceError || !race) {
+      const { error: teamsError } = await supabase.from("teams").insert(
+        trimmedTeams.map((teamName, index) => ({
+          race_id: race.id,
+          name: teamName,
+          display_order: index,
+        }))
+      );
+
+      if (teamsError) {
+        // Roll back the race row so we don't leave an empty orphan race.
+        await supabase.from("races").delete().eq("id", race.id);
+        setError("チームの登録に失敗しました");
+        return;
+      }
+
+      router.replace(`/races/${race.id}`);
+    } catch {
       setError("大会の作成に失敗しました");
+    } finally {
       setSubmitting(false);
-      return;
     }
-
-    const { error: teamsError } = await supabase.from("teams").insert(
-      trimmedTeams.map((teamName, index) => ({
-        race_id: race.id,
-        name: teamName,
-        display_order: index,
-      }))
-    );
-
-    if (teamsError) {
-      // Roll back the race row so we don't leave an empty orphan race.
-      await supabase.from("races").delete().eq("id", race.id);
-      setError("チームの登録に失敗しました");
-      setSubmitting(false);
-      return;
-    }
-
-    router.push(`/races/${race.id}`);
   };
 
   return (
