@@ -34,9 +34,20 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
     setTeams((prev) => [...prev, ""]);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
+
+    // Capture before any await — React nulls synthetic event.currentTarget.
+    const form = e.currentTarget;
+    const formData = new FormData(form);
+    const rawStarts = String(formData.get("participation_starts_at") ?? "");
+    const rawEnds = String(formData.get("participation_ends_at") ?? "");
+    setParticipationStartsAt(rawStarts);
+    setParticipationEndsAt(rawEnds);
+    const startsAt = fromHourLocalInputValue(rawStarts);
+    const endsAt = fromHourLocalInputValue(rawEnds);
+    const periodError = validateParticipationPeriod(startsAt, endsAt);
 
     const profileName = await resolveDeviceProfileName();
     if (!isAdminName(profileName)) {
@@ -46,9 +57,6 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
 
     const trimmedName = name.trim();
     const trimmedTeams = teams.map((t) => t.trim()).filter(Boolean);
-    const startsAt = fromHourLocalInputValue(participationStartsAt);
-    const endsAt = fromHourLocalInputValue(participationEndsAt);
-    const periodError = validateParticipationPeriod(startsAt, endsAt);
 
     if (!trimmedName) {
       setError("大会名を入力してください");
@@ -170,10 +178,14 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
           </label>
           <input
             id="participation-starts-at"
+            name="participation_starts_at"
             type="datetime-local"
             step={3600}
             value={participationStartsAt}
             onChange={(e) => setParticipationStartsAt(e.target.value)}
+            onInput={(e) =>
+              setParticipationStartsAt((e.target as HTMLInputElement).value)
+            }
             className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
           />
         </div>
@@ -183,10 +195,14 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
           </label>
           <input
             id="participation-ends-at"
+            name="participation_ends_at"
             type="datetime-local"
             step={3600}
             value={participationEndsAt}
             onChange={(e) => setParticipationEndsAt(e.target.value)}
+            onInput={(e) =>
+              setParticipationEndsAt((e.target as HTMLInputElement).value)
+            }
             className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
           />
         </div>

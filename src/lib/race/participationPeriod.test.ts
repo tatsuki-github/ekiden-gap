@@ -72,13 +72,22 @@ describe("participationPeriod", () => {
     ).toBe(false);
   });
 
-  it("truncates datetime-local values to the hour", () => {
+  it("truncates datetime-local values to the hour using local components", () => {
     const iso = fromHourLocalInputValue("2026-10-03T14:37");
     expect(iso).not.toBeNull();
     const parsed = new Date(iso!);
     expect(parsed.getMinutes()).toBe(0);
     expect(parsed.getSeconds()).toBe(0);
-    expect(toHourLocalInputValue(iso)).toMatch(/T\d{2}:00$/);
+    expect(parsed.getHours()).toBe(14);
+    expect(toHourLocalInputValue(iso)).toBe("2026-10-03T14:00");
+  });
+
+  it("parses datetime-local hour strings as local wall time", () => {
+    expect(fromHourLocalInputValue("")).toBeNull();
+    expect(fromHourLocalInputValue("   ")).toBeNull();
+    expect(fromHourLocalInputValue("not-a-date")).toBeNull();
+    const iso = fromHourLocalInputValue("2026-11-01T09:00");
+    expect(iso).toBe(new Date(2026, 10, 1, 9, 0, 0, 0).toISOString());
   });
 
   it("validates start before end", () => {
