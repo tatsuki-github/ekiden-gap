@@ -235,13 +235,45 @@ export function readParticipationPeriodFormValues(form: HTMLFormElement): {
   };
 }
 
+export type ParticipationPeriodField = "starts" | "ends";
+
+export type ParticipationPeriodDraft = {
+  rawStarts: string;
+  rawEnds: string;
+};
+
+/**
+ * Apply a datetime-local edit for one period field.
+ *
+ * Mobile pickers often fire a late `change`/`input` that restores the
+ * pre-focus value after the user already chose a new hour (scroll-dismiss /
+ * cancel). Ignore that revert so the trusted draft keeps the chosen value.
+ */
+export function applyParticipationPeriodFieldEdit(
+  draft: ParticipationPeriodDraft,
+  field: ParticipationPeriodField,
+  nextValue: string,
+  focusBaseline: string
+): { draft: ParticipationPeriodDraft; accepted: boolean } {
+  const key = field === "starts" ? "rawStarts" : "rawEnds";
+  const trusted = draft[key];
+  if (nextValue === focusBaseline && trusted !== focusBaseline) {
+    return { draft, accepted: false };
+  }
+  return {
+    draft: { ...draft, [key]: nextValue },
+    accepted: true,
+  };
+}
+
 /**
  * Read period fields for submit.
  *
- * Prefer mirrored React state (`fallback`) over the live DOM. On long edit
- * forms (e.g. 荒玉 with many teams), scrolling to the save button often
- * dismisses a mobile datetime picker and reverts the DOM to the old value
- * without firing input events — while onInput has already updated React state.
+ * Prefer a trusted draft / React mirror (`fallback`) over the live DOM. On
+ * long edit forms (e.g. 荒玉 with many teams), scrolling to save often
+ * dismisses a mobile datetime picker and reverts the DOM — sometimes with a
+ * late change event that also overwrites React state. Keep the last accepted
+ * draft in a ref and pass it here.
  *
  * Call synchronously before any setState/await.
  */

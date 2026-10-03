@@ -9,10 +9,12 @@ import { isAdminName } from "@/lib/admin";
 import { resolveDeviceProfileName } from "@/lib/device/profile";
 import { categoryBadgeClassName } from "@/lib/race/category";
 import {
+  applyParticipationPeriodFieldEdit,
   commitParticipationPeriodFormValues,
   fromHourLocalInputValue,
   toHourLocalInputValue,
   validateParticipationPeriod,
+  type ParticipationPeriodField,
 } from "@/lib/race/participationPeriod";
 import {
   normalizePresetRows,
@@ -50,6 +52,10 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
   const [participationEndsAt, setParticipationEndsAt] = useState("");
   /** Remount datetime-local inputs after load so defaultValue sticks. */
   const [periodInputKey, setPeriodInputKey] = useState(0);
+  /** Last accepted period values (survives mobile picker cancel/revert). */
+  const trustedPeriodRef = useRef({ rawStarts: "", rawEnds: "" });
+  /** Value at focus time — cancel often restores this without a real edit. */
+  const periodFocusBaselineRef = useRef({ starts: "", ends: "" });
   const [teams, setTeams] = useState<EditTeamRow[]>([
     { key: crypto.randomUUID(), id: null, name: "", color: null, accentColor: null },
     { key: crypto.randomUUID(), id: null, name: "", color: null, accentColor: null },
@@ -114,12 +120,14 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
 
       setName(race.name);
       setCategory(race.category);
-      setParticipationStartsAt(
-        toHourLocalInputValue(race.participation_starts_at)
-      );
-      setParticipationEndsAt(
-        toHourLocalInputValue(race.participation_ends_at)
-      );
+      const startsLocal = toHourLocalInputValue(race.participation_starts_at);
+      const endsLocal = toHourLocalInputValue(race.participation_ends_at);
+      trustedPeriodRef.current = {
+        rawStarts: startsLocal,
+        rawEnds: endsLocal,
+      };
+      setParticipationStartsAt(startsLocal);
+      setParticipationEndsAt(endsLocal);
       setPeriodInputKey((key) => key + 1);
       const loaded = ((teamsData ?? []) as Team[]).map((t) => ({
         key: t.id,
@@ -342,6 +350,47 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
     return null;
   };
 
+  const handlePeriodFocus = (field: ParticipationPeriodField) => {
+    // Use the React-owned value, not event.target.value. Mobile pickers /
+    // programmatic assignment can mutate the DOM before focus/input ordering
+    // settles; trusting the DOM here marks a real pick as a cancel-restore.
+    periodFocusBaselineRef.current[field] =
+      field === "starts"
+        ? trustedPeriodRef.current.rawStarts
+        : trustedPeriodRef.current.rawEnds;
+  };
+
+  const handlePeriodEdit = (field: ParticipationPeriodField, value: string) => {
+    const draftKey = field === "starts" ? "rawStarts" : "rawEnds";
+    // Events can arrive without a prior focus (automation / some WebViews).
+    // Seed baseline from the last trusted value so cancel-restore still works.
+    if (
+      periodFocusBaselineRef.current[field] === "" &&
+      trustedPeriodRef.current[draftKey] !== "" &&
+      value !== trustedPeriodRef.current[draftKey]
+    ) {
+      periodFocusBaselineRef.current[field] =
+        trustedPeriodRef.current[draftKey];
+    }
+
+    const result = applyParticipationPeriodFieldEdit(
+      trustedPeriodRef.current,
+      field,
+      value,
+      periodFocusBaselineRef.current[field]
+    );
+    if (!result.accepted) {
+      // Picker cancel restored the pre-focus DOM value; keep the chosen hour.
+      setParticipationStartsAt(trustedPeriodRef.current.rawStarts);
+      setParticipationEndsAt(trustedPeriodRef.current.rawEnds);
+      setPeriodInputKey((key) => key + 1);
+      return;
+    }
+    trustedPeriodRef.current = result.draft;
+    if (field === "starts") setParticipationStartsAt(value);
+    else setParticipationEndsAt(value);
+  };
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submitting || deleting) return;
@@ -350,14 +399,15 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
     // commit on blur; setSubmitting first can remount/reset uncontrolled inputs.
     const form = e.currentTarget;
     const { rawStarts, rawEnds } = commitParticipationPeriodFormValues(form, {
-      rawStarts: participationStartsAt,
-      rawEnds: participationEndsAt,
+      rawStarts: trustedPeriodRef.current.rawStarts || participationStartsAt,
+      rawEnds: trustedPeriodRef.current.rawEnds || participationEndsAt,
     });
     const startsAt = fromHourLocalInputValue(rawStarts);
     const endsAt = fromHourLocalInputValue(rawEnds);
     const periodError = validateParticipationPeriod(startsAt, endsAt);
 
     setError(null);
+    trustedPeriodRef.current = { rawStarts, rawEnds };
     setParticipationStartsAt(rawStarts);
     setParticipationEndsAt(rawEnds);
     setSubmitting(true);
@@ -439,6 +489,10 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
         savedEnds !== toHourLocalInputValue(endsAt)
       ) {
         setError("参加期間が保存されていません。もう一度保存してください");
+        trustedPeriodRef.current = {
+          rawStarts: savedStarts,
+          rawEnds: savedEnds,
+        };
         setParticipationStartsAt(savedStarts);
         setParticipationEndsAt(savedEnds);
         setPeriodInputKey((key) => key + 1);
@@ -639,10 +693,11 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
             name="participation_starts_at"
             type="datetime-local"
             value={participationStartsAt}
+            onFocus={() => handlePeriodFocus("starts")}
             onInput={(e) =>
-              setParticipationStartsAt((e.target as HTMLInputElement).value)
+              handlePeriodEdit("starts", (e.target as HTMLInputElement).value)
             }
-            onChange={(e) => setParticipationStartsAt(e.target.value)}
+            onChange={(e) => handlePeriodEdit("starts", e.target.value)}
             className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
           />
         </div>
@@ -656,10 +711,11 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
             name="participation_ends_at"
             type="datetime-local"
             value={participationEndsAt}
+            onFocus={() => handlePeriodFocus("ends")}
             onInput={(e) =>
-              setParticipationEndsAt((e.target as HTMLInputElement).value)
+              handlePeriodEdit("ends", (e.target as HTMLInputElement).value)
             }
-            onChange={(e) => setParticipationEndsAt(e.target.value)}
+            onChange={(e) => handlePeriodEdit("ends", e.target.value)}
             className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
           />
         </div>
