@@ -109,6 +109,49 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     return () => window.clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    const refreshRacePeriod = async () => {
+      const { data } = await supabase
+        .from("races")
+        .select(
+          "participation_starts_at, participation_ends_at, name, category"
+        )
+        .eq("id", raceId)
+        .maybeSingle();
+      if (!data) return;
+      setRace((prev) =>
+        prev
+          ? {
+              ...prev,
+              name: data.name as string,
+              category: data.category as Race["category"],
+              participation_starts_at:
+                (data.participation_starts_at as string | null) ?? null,
+              participation_ends_at:
+                (data.participation_ends_at as string | null) ?? null,
+            }
+          : prev
+      );
+      setNowMs(Date.now());
+    };
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void refreshRacePeriod();
+      }
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) void refreshRacePeriod();
+    };
+
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [raceId]);
+
   const ensureParticipationAllowed = useCallback(
     async (targetObserverId?: string) => {
       if (await isCurrentDeviceBlocked()) {

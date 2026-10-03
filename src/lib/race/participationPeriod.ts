@@ -35,6 +35,20 @@ export function fromHourLocalInputValue(
 ): string | null {
   const trimmed = value?.trim() ?? "";
   if (!trimmed) return null;
+
+  // Prefer explicit local-component parse. `new Date("YYYY-MM-DDTHH:mm")`
+  // is treated inconsistently across browsers (local vs UTC).
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(trimmed);
+  if (match) {
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const hour = Number(match[4]);
+    const date = new Date(year, month - 1, day, hour, 0, 0, 0);
+    if (Number.isNaN(date.getTime())) return null;
+    return date.toISOString();
+  }
+
   const date = new Date(trimmed);
   if (Number.isNaN(date.getTime())) return null;
   return truncateToLocalHour(date).toISOString();

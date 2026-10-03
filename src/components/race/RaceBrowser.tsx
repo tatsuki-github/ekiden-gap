@@ -92,6 +92,24 @@ export function RaceBrowser({ isAdmin = false }: RaceBrowserProps) {
     return () => clearTimeout(timer);
   }, [query, loadRaces, showSearch]);
 
+  useEffect(() => {
+    const reload = () => {
+      void loadRaces(showSearch ? query : "");
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) reload();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") reload();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [loadRaces, query, showSearch]);
+
   return (
     <section className="mx-auto w-full max-w-md space-y-4 px-4 pb-6">
       {showSearch && (
