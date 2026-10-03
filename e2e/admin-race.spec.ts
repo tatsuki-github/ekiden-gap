@@ -111,9 +111,7 @@ test.describe("admin create / edit race", () => {
     );
   });
 
-  test("saved period appears on race page header and home", async ({
-    page,
-  }) => {
+  test("saved period appears on home (not race header)", async ({ page }) => {
     const created = await createRaceViaApi({
       name: `[e2e] 期間表示 ${Date.now()}`,
       startsAt: futureIso(10),
@@ -135,11 +133,10 @@ test.describe("admin create / edit race", () => {
       timeout: 30_000,
     });
 
-    await expect(
-      page.getByText("参加期間: 2030年3月20日 8:00 〜 2030年3月20日 11:00", {
-        exact: false,
-      })
-    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("heading", { name: /期間表示/ })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByText("参加期間:", { exact: false })).toHaveCount(0);
 
     await page.goto("/");
     await expect(
@@ -244,11 +241,9 @@ test.describe("admin create / edit race", () => {
     await expect(page).toHaveURL(new RegExp(`/races/${created.raceId}$`), {
       timeout: 60_000,
     });
-    await expect(
-      page.getByText("参加期間: 2035年6月1日 9:00 〜 2035年6月1日 12:00", {
-        exact: false,
-      })
-    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("heading", { name: /softnav期間/ })).toBeVisible({
+      timeout: 15_000,
+    });
 
     await page.getByRole("link", { name: /ホーム/ }).click();
     await page
