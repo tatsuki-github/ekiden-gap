@@ -120,23 +120,22 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         .eq("id", raceId)
         .maybeSingle();
       if (!data) return;
-      setRace((prev) =>
-        prev
-          ? {
-              ...prev,
-              name: data.name as string,
-              category: data.category as Race["category"],
-              participation_starts_at:
-                (data.participation_starts_at as string | null) ?? null,
-              participation_ends_at:
-                (data.participation_ends_at as string | null) ?? null,
-            }
-          : prev
-      );
+      setRace((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          name: data.name as string,
+          category: data.category as Race["category"],
+          participation_starts_at:
+            (data.participation_starts_at as string | null) ?? null,
+          participation_ends_at:
+            (data.participation_ends_at as string | null) ?? null,
+        };
+      });
       setNowMs(Date.now());
     };
 
-    // Soft-nav back from /edit often keeps this page warm — refresh immediately.
+    // Soft-nav / focus: refresh period once race row is already loaded.
     void refreshRacePeriod();
 
     const onVisible = () => {

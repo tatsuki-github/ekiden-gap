@@ -224,18 +224,15 @@ export function readParticipationPeriodFormValues(form: HTMLFormElement): {
 }
 
 /**
- * Commit native datetime pickers (blur) then read values.
- * Call synchronously at the start of submit — before any setState/await —
- * so React cannot clear currentTarget or remount inputs first.
+ * Read period fields for submit. Prefer live DOM values; fall back to mirrored
+ * React state (onInput). Do not blur first — on some mobile browsers blur
+ * cancels an open datetime picker and reverts the value.
+ * Call synchronously before any setState/await.
  */
 export function commitParticipationPeriodFormValues(
   form: HTMLFormElement,
   fallback?: { rawStarts?: string; rawEnds?: string }
 ): { rawStarts: string; rawEnds: string } {
-  const active = document.activeElement;
-  if (active instanceof HTMLElement && form.contains(active)) {
-    active.blur();
-  }
   const fromDom = readParticipationPeriodFormValues(form);
   return {
     rawStarts: fromDom.rawStarts || fallback?.rawStarts || "",

@@ -74,12 +74,17 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
   }, [error]);
 
   useEffect(() => {
+    let cancelled = false;
+
     async function load() {
+      setLoading(true);
       const { data: raceData, error: raceError } = await supabase
         .from("races")
         .select("*")
         .eq("id", raceId)
         .maybeSingle();
+
+      if (cancelled) return;
 
       if (raceError || !raceData) {
         setNotFound(true);
@@ -102,7 +107,10 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
             .order("display_order", { ascending: true }),
           resolveDeviceProfileName(),
         ]);
+      if (cancelled) return;
+
       setIsAdmin(isAdminName(profileName));
+      setNotFound(false);
 
       setName(race.name);
       setCategory(race.category);
@@ -156,6 +164,16 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
     }
 
     void load();
+
+    // bfcache can restore a pre-save edit form; refetch from DB when that happens.
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) void load();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("pageshow", onPageShow);
+    };
   }, [raceId]);
 
   const updateTeamName = (index: number, value: string) => {
@@ -392,7 +410,9 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
         .map((t) => t.id)
         .filter((id): id is string => Boolean(id));
 
-      const { error: raceError } = await supabase
+      // Prefer return=representation so we verify the row that was written
+      // (avoids a follow-up GET that can race or return a stale view).
+      const { data: savedRace, error: raceError } = await supabase
         .from("races")
         .update({
           name: trimmedName,
@@ -400,21 +420,12 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
           participation_starts_at: startsAt,
           participation_ends_at: endsAt,
         })
-        .eq("id", raceId);
-
-      if (raceError) {
-        setError("大会の更新に失敗しました");
-        return;
-      }
-
-      // Confirm the period actually persisted (avoid silent no-op / stale UI).
-      const { data: savedRace, error: savedError } = await supabase
-        .from("races")
-        .select("participation_starts_at, participation_ends_at")
         .eq("id", raceId)
+        .select("participation_starts_at, participation_ends_at")
         .single();
-      if (savedError || !savedRace) {
-        setError("参加期間の保存確認に失敗しました");
+
+      if (raceError || !savedRace) {
+        setError("大会の更新に失敗しました");
         return;
       }
       const savedStarts = toHourLocalInputValue(
@@ -492,7 +503,9 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
         return;
       }
 
-      router.replace(`/races/${raceId}`);
+      // Full load so the race page cannot reuse a stale client-cache segment.
+      window.location.assign(`/races/${raceId}`);
+      return;
     } catch {
       setError("大会の更新に失敗しました");
     } finally {
