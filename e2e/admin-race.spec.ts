@@ -344,9 +344,9 @@ test.describe("admin create / edit race", () => {
       .select("participation_starts_at, participation_ends_at")
       .eq("id", created.raceId)
       .single();
-    // Minutes are truncated to the Japan-time hour.
-    expect(data?.participation_starts_at).toMatch(/^2030-02-01T00:00:00/);
-    expect(data?.participation_ends_at).toMatch(/^2030-02-01T03:00:00/);
+    // Minutes are preserved (09:30/12:45 JST → 00:30/03:45 UTC).
+    expect(data?.participation_starts_at).toMatch(/^2030-02-01T00:30:00/);
+    expect(data?.participation_ends_at).toMatch(/^2030-02-01T03:45:00/);
   });
 
   test("blanking an existing team name is rejected", async ({ page }) => {

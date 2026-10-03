@@ -76,20 +76,20 @@ describe("participationPeriod", () => {
     ).toBe(false);
   });
 
-  it("parses datetime-local values as Asia/Tokyo wall hours", () => {
-    // 14:37 JST → truncate to 14:00 JST = 05:00 UTC
+  it("parses datetime-local values as Asia/Tokyo wall times with minutes", () => {
+    // 14:37 JST = 05:37 UTC
     expect(fromHourLocalInputValue("2026-10-03T14:37")).toBe(
-      "2026-10-03T05:00:00.000Z"
+      "2026-10-03T05:37:00.000Z"
     );
-    expect(toHourLocalInputValue("2026-10-03T05:00:00.000Z")).toBe(
-      "2026-10-03T14:00"
+    expect(toHourLocalInputValue("2026-10-03T05:37:00.000Z")).toBe(
+      "2026-10-03T14:37"
     );
-    // Classic ekiden morning window
-    expect(fromHourLocalInputValue("2026-10-14T09:00")).toBe(
-      "2026-10-14T00:00:00.000Z"
+    // 荒玉-style morning window with minutes
+    expect(fromHourLocalInputValue("2026-10-14T09:45")).toBe(
+      "2026-10-14T00:45:00.000Z"
     );
-    expect(toHourLocalInputValue("2026-10-14T00:00:00+00:00")).toBe(
-      "2026-10-14T09:00"
+    expect(toHourLocalInputValue("2026-10-14T00:45:00+00:00")).toBe(
+      "2026-10-14T09:45"
     );
   });
 
@@ -176,10 +176,16 @@ describe("participationPeriod", () => {
   it("formats a participation period range in Japan time", () => {
     expect(
       formatParticipationPeriodRange({
-        participation_starts_at: "2026-10-14T00:00:00.000Z",
-        participation_ends_at: "2026-10-14T02:00:00.000Z",
+        participation_starts_at: "2026-10-14T00:45:00.000Z",
+        participation_ends_at: "2026-10-14T02:15:00.000Z",
       })
-    ).toContain("9:00");
+    ).toMatch(/9:45/);
+    expect(
+      formatParticipationPeriodRange({
+        participation_starts_at: "2026-10-14T00:45:00.000Z",
+        participation_ends_at: "2026-10-14T02:15:00.000Z",
+      })
+    ).toMatch(/11:15/);
     expect(
       formatParticipationPeriodRange({
         participation_starts_at: null,
