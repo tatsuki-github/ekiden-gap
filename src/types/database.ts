@@ -6,6 +6,8 @@ export type Race = {
   id: string;
   name: string;
   category: RaceCategory;
+  participation_starts_at: string | null;
+  participation_ends_at: string | null;
   created_at: string;
 };
 

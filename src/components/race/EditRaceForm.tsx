@@ -8,6 +8,11 @@ import { TeamColorPicker } from "@/components/race/TeamColorPicker";
 import { isAdminName } from "@/lib/admin";
 import { resolveDeviceProfileName } from "@/lib/device/profile";
 import {
+  fromHourLocalInputValue,
+  toHourLocalInputValue,
+  validateParticipationPeriod,
+} from "@/lib/race/participationPeriod";
+import {
   normalizePresetRows,
   presetIdsToDelete,
 } from "@/lib/race/syncPresets";
@@ -39,6 +44,8 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
   const [notFound, setNotFound] = useState(false);
   const [name, setName] = useState("");
   const [category, setCategory] = useState<RaceCategory | "">("");
+  const [participationStartsAt, setParticipationStartsAt] = useState("");
+  const [participationEndsAt, setParticipationEndsAt] = useState("");
   const [teams, setTeams] = useState<EditTeamRow[]>([
     { key: crypto.randomUUID(), id: null, name: "", color: null, accentColor: null },
     { key: crypto.randomUUID(), id: null, name: "", color: null, accentColor: null },
@@ -52,7 +59,7 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
-  const [canDeleteRace, setCanDeleteRace] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -84,10 +91,16 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
             .order("display_order", { ascending: true }),
           resolveDeviceProfileName(),
         ]);
-      setCanDeleteRace(isAdminName(profileName));
+      setIsAdmin(isAdminName(profileName));
 
       setName(race.name);
       setCategory(race.category);
+      setParticipationStartsAt(
+        toHourLocalInputValue(race.participation_starts_at)
+      );
+      setParticipationEndsAt(
+        toHourLocalInputValue(race.participation_ends_at)
+      );
       const loaded = ((teamsData ?? []) as Team[]).map((t) => ({
         key: t.id,
         id: t.id,
@@ -303,6 +316,12 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
     e.preventDefault();
     setError(null);
 
+    const profileName = await resolveDeviceProfileName();
+    if (!isAdminName(profileName)) {
+      setError("大会の編集は管理者のみ実行できます");
+      return;
+    }
+
     const trimmedName = name.trim();
     const trimmedTeams = teams
       .map((t) => ({
@@ -312,6 +331,9 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
         accentColor: t.accentColor,
       }))
       .filter((t) => t.name.length > 0);
+    const startsAt = fromHourLocalInputValue(participationStartsAt);
+    const endsAt = fromHourLocalInputValue(participationEndsAt);
+    const periodError = validateParticipationPeriod(startsAt, endsAt);
 
     if (!trimmedName) {
       setError("大会名を入力してください");
@@ -319,6 +341,10 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
     }
     if (!category) {
       setError("カテゴリーを選択してください");
+      return;
+    }
+    if (periodError) {
+      setError(periodError);
       return;
     }
     if (trimmedTeams.length < 2) {
@@ -334,7 +360,12 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
 
     const { error: raceError } = await supabase
       .from("races")
-      .update({ name: trimmedName, category })
+      .update({
+        name: trimmedName,
+        category,
+        participation_starts_at: startsAt,
+        participation_ends_at: endsAt,
+      })
       .eq("id", raceId);
 
     if (raceError) {
@@ -460,6 +491,18 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
     );
   }
 
+  if (!isAdmin) {
+    return (
+      <div className="mx-auto max-w-md space-y-4 px-4 py-8">
+        <HomeLink />
+        <h1 className="text-2xl font-bold tracking-tight">大会を編集</h1>
+        <p className="text-sm text-zinc-600 dark:text-zinc-300">
+          大会設定の作成・編集は管理者のみ実行できます。
+        </p>
+      </div>
+    );
+  }
+
   return (
     <form
       onSubmit={handleSubmit}
@@ -507,6 +550,39 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
           女子
         </label>
       </fieldset>
+
+      <div className="space-y-3">
+        <p className="text-sm font-medium">参加期間（計測できる時間）</p>
+        <p className="text-xs text-zinc-500">
+          時間単位で設定します。未設定の場合はいつでも計測できます。期間外は表示のみ可能です。
+        </p>
+        <div className="space-y-2">
+          <label className="block text-sm" htmlFor="participation-starts-at">
+            開始
+          </label>
+          <input
+            id="participation-starts-at"
+            type="datetime-local"
+            step={3600}
+            value={participationStartsAt}
+            onChange={(e) => setParticipationStartsAt(e.target.value)}
+            className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+          />
+        </div>
+        <div className="space-y-2">
+          <label className="block text-sm" htmlFor="participation-ends-at">
+            終了
+          </label>
+          <input
+            id="participation-ends-at"
+            type="datetime-local"
+            step={3600}
+            value={participationEndsAt}
+            onChange={(e) => setParticipationEndsAt(e.target.value)}
+            className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+          />
+        </div>
+      </div>
 
       <div className="space-y-3">
         <p className="text-sm font-medium">参加チーム</p>
@@ -698,36 +774,32 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
         {submitting ? "保存中…" : "変更を保存"}
       </button>
 
-      {canDeleteRace && (
-        <>
-          <div className="space-y-2 border-t border-zinc-200 pt-6 dark:border-zinc-700">
-            <p className="text-sm text-zinc-500">
-              大会を削除すると、チーム・計測記録・参加者もすべて消えます。
-            </p>
-            <button
-              type="button"
-              disabled={submitting || deleting}
-              onClick={() => setConfirmDeleteOpen(true)}
-              className="w-full rounded-lg border border-red-300 px-4 py-4 text-lg font-semibold text-red-700 disabled:opacity-50 dark:border-red-800 dark:text-red-400"
-            >
-              {deleting ? "削除中…" : "この大会を削除"}
-            </button>
-          </div>
+      <div className="space-y-2 border-t border-zinc-200 pt-6 dark:border-zinc-700">
+        <p className="text-sm text-zinc-500">
+          大会を削除すると、チーム・計測記録・参加者もすべて消えます。
+        </p>
+        <button
+          type="button"
+          disabled={submitting || deleting}
+          onClick={() => setConfirmDeleteOpen(true)}
+          className="w-full rounded-lg border border-red-300 px-4 py-4 text-lg font-semibold text-red-700 disabled:opacity-50 dark:border-red-800 dark:text-red-400"
+        >
+          {deleting ? "削除中…" : "この大会を削除"}
+        </button>
+      </div>
 
-          <ConfirmDialog
-            open={confirmDeleteOpen}
-            title="大会を削除"
-            description={`「${raceLabel}」を削除しますか？\nチーム・計測記録・参加者もすべて削除され、元に戻せません。`}
-            confirmLabel="削除する"
-            confirming={deleting}
-            onConfirm={() => void handleDeleteRace()}
-            onCancel={() => {
-              if (deleting) return;
-              setConfirmDeleteOpen(false);
-            }}
-          />
-        </>
-      )}
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="大会を削除"
+        description={`「${raceLabel}」を削除しますか？\nチーム・計測記録・参加者もすべて削除され、元に戻せません。`}
+        confirmLabel="削除する"
+        confirming={deleting}
+        onConfirm={() => void handleDeleteRace()}
+        onCancel={() => {
+          if (deleting) return;
+          setConfirmDeleteOpen(false);
+        }}
+      />
     </form>
   );
 }

@@ -2,6 +2,12 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { isAdminName } from "@/lib/admin";
+import { resolveDeviceProfileName } from "@/lib/device/profile";
+import {
+  fromHourLocalInputValue,
+  validateParticipationPeriod,
+} from "@/lib/race/participationPeriod";
 import { supabase } from "@/lib/supabase/client";
 import type { RaceCategory } from "@/types/database";
 
@@ -13,6 +19,8 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [category, setCategory] = useState<RaceCategory | "">("");
+  const [participationStartsAt, setParticipationStartsAt] = useState("");
+  const [participationEndsAt, setParticipationEndsAt] = useState("");
   const [teams, setTeams] = useState(["", ""]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,8 +37,17 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
     e.preventDefault();
     setError(null);
 
+    const profileName = await resolveDeviceProfileName();
+    if (!isAdminName(profileName)) {
+      setError("大会の作成は管理者のみ実行できます");
+      return;
+    }
+
     const trimmedName = name.trim();
     const trimmedTeams = teams.map((t) => t.trim()).filter(Boolean);
+    const startsAt = fromHourLocalInputValue(participationStartsAt);
+    const endsAt = fromHourLocalInputValue(participationEndsAt);
+    const periodError = validateParticipationPeriod(startsAt, endsAt);
 
     if (!trimmedName) {
       setError("大会名を入力してください");
@@ -38,6 +55,10 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
     }
     if (!category) {
       setError("カテゴリーを選択してください");
+      return;
+    }
+    if (periodError) {
+      setError(periodError);
       return;
     }
     if (trimmedTeams.length < 2) {
@@ -49,7 +70,12 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
 
     const { data: race, error: raceError } = await supabase
       .from("races")
-      .insert({ name: trimmedName, category })
+      .insert({
+        name: trimmedName,
+        category,
+        participation_starts_at: startsAt,
+        participation_ends_at: endsAt,
+      })
       .select("*")
       .single();
 
@@ -131,6 +157,39 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
           女子
         </label>
       </fieldset>
+
+      <div className="space-y-3">
+        <p className="text-sm font-medium">参加期間（計測できる時間）</p>
+        <p className="text-xs text-zinc-500">
+          時間単位で設定します。未設定の場合はいつでも計測できます。期間外は表示のみ可能です。
+        </p>
+        <div className="space-y-2">
+          <label className="block text-sm" htmlFor="participation-starts-at">
+            開始
+          </label>
+          <input
+            id="participation-starts-at"
+            type="datetime-local"
+            step={3600}
+            value={participationStartsAt}
+            onChange={(e) => setParticipationStartsAt(e.target.value)}
+            className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+          />
+        </div>
+        <div className="space-y-2">
+          <label className="block text-sm" htmlFor="participation-ends-at">
+            終了
+          </label>
+          <input
+            id="participation-ends-at"
+            type="datetime-local"
+            step={3600}
+            value={participationEndsAt}
+            onChange={(e) => setParticipationEndsAt(e.target.value)}
+            className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+          />
+        </div>
+      </div>
 
       <div className="space-y-3">
         <p className="text-sm font-medium">参加チーム</p>

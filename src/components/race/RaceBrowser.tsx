@@ -2,6 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import {
+  canMeasureDuringPeriod,
+  formatParticipationDateTime,
+} from "@/lib/race/participationPeriod";
 import { supabase } from "@/lib/supabase/client";
 import type { Race, RaceCategory } from "@/types/database";
 
@@ -9,9 +13,23 @@ function categoryLabel(category: RaceCategory) {
   return category === "male" ? "男子" : "女子";
 }
 
+function periodSummary(race: Race): string | null {
+  const { participation_starts_at: start, participation_ends_at: end } = race;
+  if (!start && !end) return null;
+  if (start && end) {
+    return `${formatParticipationDateTime(start)} 〜 ${formatParticipationDateTime(end)}`;
+  }
+  if (start) return `${formatParticipationDateTime(start)} から`;
+  return `${formatParticipationDateTime(end!)} まで`;
+}
+
 const SEARCH_MIN_RACES = 5;
 
-export function RaceBrowser() {
+type RaceBrowserProps = {
+  isAdmin?: boolean;
+};
+
+export function RaceBrowser({ isAdmin = false }: RaceBrowserProps) {
   const [query, setQuery] = useState("");
   const [races, setRaces] = useState<Race[]>([]);
   const [totalRaceCount, setTotalRaceCount] = useState<number | null>(null);
@@ -103,39 +121,53 @@ export function RaceBrowser() {
         <p className="text-sm text-zinc-500">
           {showSearch && query.trim()
             ? "該当する大会がありません"
-            : "まだ大会がありません。右上の「新規作成」から作れます。"}
+            : isAdmin
+              ? "まだ大会がありません。右上の「新規作成」から作れます。"
+              : "まだ大会がありません。"}
         </p>
       ) : (
         <ul className="space-y-3">
-          {races.map((race) => (
-            <li
-              key={race.id}
-              className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700"
-            >
-              <div className="mb-3 space-y-1">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="min-w-0 text-lg font-semibold leading-snug">
-                    {race.name}
-                  </p>
-                  <Link
-                    href={`/races/${race.id}/edit`}
-                    className="inline-flex shrink-0 items-center py-0.5 text-xs font-medium text-zinc-500 underline-offset-2 hover:text-zinc-700 hover:underline dark:text-zinc-400 dark:hover:text-zinc-200"
-                  >
-                    編集
-                  </Link>
-                </div>
-                <p className="text-sm text-zinc-500">
-                  {categoryLabel(race.category)}
-                </p>
-              </div>
-              <Link
-                href={`/races/${race.id}`}
-                className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-zinc-900 px-3 text-sm font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900"
+          {races.map((race) => {
+            const summary = periodSummary(race);
+            const measuringOpen = canMeasureDuringPeriod(race);
+            return (
+              <li
+                key={race.id}
+                className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700"
               >
-                参加する
-              </Link>
-            </li>
-          ))}
+                <div className="mb-3 space-y-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="min-w-0 text-lg font-semibold leading-snug">
+                      {race.name}
+                    </p>
+                    {isAdmin && (
+                      <Link
+                        href={`/races/${race.id}/edit`}
+                        className="inline-flex shrink-0 items-center py-0.5 text-xs font-medium text-zinc-500 underline-offset-2 hover:text-zinc-700 hover:underline dark:text-zinc-400 dark:hover:text-zinc-200"
+                      >
+                        編集
+                      </Link>
+                    )}
+                  </div>
+                  <p className="text-sm text-zinc-500">
+                    {categoryLabel(race.category)}
+                  </p>
+                  {summary && (
+                    <p className="text-xs text-zinc-500">
+                      参加期間: {summary}
+                      {!measuringOpen ? "（いまは表示のみ）" : ""}
+                    </p>
+                  )}
+                </div>
+                <Link
+                  href={`/races/${race.id}`}
+                  className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-zinc-900 px-3 text-sm font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900"
+                >
+                  参加する
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
