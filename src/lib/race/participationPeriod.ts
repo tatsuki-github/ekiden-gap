@@ -9,49 +9,108 @@ export type ParticipationPeriodStatus =
   | "ended"
   | "unrestricted";
 
+/** Participation wall times are always Japan Standard Time (no DST). */
+export const PARTICIPATION_TIME_ZONE = "Asia/Tokyo";
+
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-/** Truncate a Date to the local hour (minutes/seconds/ms = 0). */
-export function truncateToLocalHour(date: Date): Date {
-  const next = new Date(date);
-  next.setMinutes(0, 0, 0);
-  return next;
+type TokyoParts = {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+};
+
+function tokyoParts(date: Date): TokyoParts | null {
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: PARTICIPATION_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value;
+
+  const year = Number(get("year"));
+  const month = Number(get("month"));
+  const day = Number(get("day"));
+  let hour = Number(get("hour"));
+  const minute = Number(get("minute"));
+  // Some engines emit "24" for midnight.
+  if (hour === 24) hour = 0;
+
+  if (
+    [year, month, day, hour, minute].some((n) => !Number.isFinite(n))
+  ) {
+    return null;
+  }
+  return { year, month, day, hour, minute };
 }
 
-/** Format ISO timestamptz as `YYYY-MM-DDTHH:00` for datetime-local inputs. */
+/** Build an ISO timestamptz for a Japan-time wall clock hour. */
+export function tokyoHourToIso(
+  year: number,
+  month: number,
+  day: number,
+  hour: number
+): string {
+  // Asia/Tokyo is permanently UTC+9.
+  const utcMs = Date.UTC(year, month - 1, day, hour - 9, 0, 0, 0);
+  return new Date(utcMs).toISOString();
+}
+
+/** Truncate a Date to the Japan-time hour (minutes/seconds/ms = 0). */
+export function truncateToLocalHour(date: Date): Date {
+  const parts = tokyoParts(date);
+  if (!parts) return new Date(NaN);
+  return new Date(tokyoHourToIso(parts.year, parts.month, parts.day, parts.hour));
+}
+
+/** Format ISO timestamptz as `YYYY-MM-DDTHH:00` for datetime-local (Japan time). */
 export function toHourLocalInputValue(iso: string | null | undefined): string {
   if (!iso) return "";
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const local = truncateToLocalHour(date);
-  return `${local.getFullYear()}-${pad2(local.getMonth() + 1)}-${pad2(local.getDate())}T${pad2(local.getHours())}:00`;
+  const parts = tokyoParts(date);
+  if (!parts) return "";
+  return `${parts.year}-${pad2(parts.month)}-${pad2(parts.day)}T${pad2(parts.hour)}:00`;
 }
 
-/** Parse datetime-local hour value into ISO timestamptz (minutes cleared). */
+/**
+ * Parse datetime-local hour value as Japan wall time into ISO timestamptz.
+ * Minutes are cleared. Device timezone must not affect the stored instant.
+ */
 export function fromHourLocalInputValue(
   value: string | null | undefined
 ): string | null {
   const trimmed = value?.trim() ?? "";
   if (!trimmed) return null;
 
-  // Prefer explicit local-component parse. `new Date("YYYY-MM-DDTHH:mm")`
-  // is treated inconsistently across browsers (local vs UTC).
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(trimmed);
   if (match) {
     const year = Number(match[1]);
     const month = Number(match[2]);
     const day = Number(match[3]);
     const hour = Number(match[4]);
-    const date = new Date(year, month - 1, day, hour, 0, 0, 0);
-    if (Number.isNaN(date.getTime())) return null;
-    return date.toISOString();
+    if ([year, month, day, hour].some((n) => !Number.isFinite(n))) return null;
+    if (month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23) {
+      return null;
+    }
+    return tokyoHourToIso(year, month, day, hour);
   }
 
   const date = new Date(trimmed);
   if (Number.isNaN(date.getTime())) return null;
-  return truncateToLocalHour(date).toISOString();
+  const parts = tokyoParts(truncateToLocalHour(date));
+  if (!parts) return null;
+  return tokyoHourToIso(parts.year, parts.month, parts.day, parts.hour);
 }
 
 export function getParticipationPeriodStatus(
@@ -86,6 +145,7 @@ export function formatParticipationDateTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return new Intl.DateTimeFormat("ja-JP", {
+    timeZone: PARTICIPATION_TIME_ZONE,
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -134,4 +194,17 @@ export function validateParticipationPeriod(
     }
   }
   return null;
+}
+
+/** Read datetime-local values from a form (native value, not React state). */
+export function readParticipationPeriodFormValues(form: HTMLFormElement): {
+  rawStarts: string;
+  rawEnds: string;
+} {
+  const starts = form.elements.namedItem("participation_starts_at");
+  const ends = form.elements.namedItem("participation_ends_at");
+  return {
+    rawStarts: starts instanceof HTMLInputElement ? starts.value : "",
+    rawEnds: ends instanceof HTMLInputElement ? ends.value : "",
+  };
 }

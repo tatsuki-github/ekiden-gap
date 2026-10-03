@@ -5,6 +5,7 @@ import {
   getParticipationPeriodStatus,
   participationPracticeMessage,
   toHourLocalInputValue,
+  tokyoHourToIso,
   truncateToLocalHour,
   validateParticipationPeriod,
 } from "./participationPeriod";
@@ -72,22 +73,34 @@ describe("participationPeriod", () => {
     ).toBe(false);
   });
 
-  it("truncates datetime-local values to the hour using local components", () => {
-    const iso = fromHourLocalInputValue("2026-10-03T14:37");
-    expect(iso).not.toBeNull();
-    const parsed = new Date(iso!);
-    expect(parsed.getMinutes()).toBe(0);
-    expect(parsed.getSeconds()).toBe(0);
-    expect(parsed.getHours()).toBe(14);
-    expect(toHourLocalInputValue(iso)).toBe("2026-10-03T14:00");
+  it("parses datetime-local values as Asia/Tokyo wall hours", () => {
+    // 14:37 JST → truncate to 14:00 JST = 05:00 UTC
+    expect(fromHourLocalInputValue("2026-10-03T14:37")).toBe(
+      "2026-10-03T05:00:00.000Z"
+    );
+    expect(toHourLocalInputValue("2026-10-03T05:00:00.000Z")).toBe(
+      "2026-10-03T14:00"
+    );
+    // Classic ekiden morning window
+    expect(fromHourLocalInputValue("2026-10-14T09:00")).toBe(
+      "2026-10-14T00:00:00.000Z"
+    );
+    expect(toHourLocalInputValue("2026-10-14T00:00:00+00:00")).toBe(
+      "2026-10-14T09:00"
+    );
   });
 
-  it("parses datetime-local hour strings as local wall time", () => {
+  it("rejects empty or invalid datetime-local strings", () => {
     expect(fromHourLocalInputValue("")).toBeNull();
     expect(fromHourLocalInputValue("   ")).toBeNull();
     expect(fromHourLocalInputValue("not-a-date")).toBeNull();
-    const iso = fromHourLocalInputValue("2026-11-01T09:00");
-    expect(iso).toBe(new Date(2026, 10, 1, 9, 0, 0, 0).toISOString());
+  });
+
+  it("round-trips Tokyo hours independently of the host timezone", () => {
+    const iso = tokyoHourToIso(2026, 11, 1, 9);
+    expect(iso).toBe("2026-11-01T00:00:00.000Z");
+    expect(toHourLocalInputValue(iso)).toBe("2026-11-01T09:00");
+    expect(fromHourLocalInputValue("2026-11-01T09:00")).toBe(iso);
   });
 
   it("validates start before end", () => {
@@ -118,12 +131,14 @@ describe("participationPeriod", () => {
     expect(message).toContain("再読み込みすると消えます");
   });
 
-  it("truncateToLocalHour clears sub-hour fields", () => {
+  it("truncateToLocalHour clears sub-hour fields in Japan time", () => {
+    // 14:45:30 UTC = 23:45:30 JST → truncate to 23:00 JST = 14:00 UTC
     const truncated = truncateToLocalHour(
-      new Date("2026-10-03T14:45:30.123")
+      new Date("2026-10-03T14:45:30.123Z")
     );
-    expect(truncated.getMinutes()).toBe(0);
-    expect(truncated.getSeconds()).toBe(0);
-    expect(truncated.getMilliseconds()).toBe(0);
+    expect(truncated.toISOString()).toBe("2026-10-03T14:00:00.000Z");
+    expect(toHourLocalInputValue(truncated.toISOString())).toBe(
+      "2026-10-03T23:00"
+    );
   });
 });

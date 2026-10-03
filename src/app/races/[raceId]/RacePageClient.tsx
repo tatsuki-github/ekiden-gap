@@ -143,12 +143,17 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) void refreshRacePeriod();
     };
+    const onFocus = () => {
+      void refreshRacePeriod();
+    };
 
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("focus", onFocus);
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("focus", onFocus);
     };
   }, [raceId]);
 
