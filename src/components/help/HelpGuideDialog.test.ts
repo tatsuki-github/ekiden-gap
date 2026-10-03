@@ -13,6 +13,7 @@ describe("HelpGuideDialog content", () => {
     expect(source).toContain("期間外・練習可");
     expect(source).toContain("練習計測モード");
     expect(source).toContain("再読み込みすると消えます");
+    expect(source).toContain("全チームをタップするか、計測開始から10分経つと自動で終了します");
     expect(source).toContain("管理者だけ");
     expect(source).toContain("/help/11-practice.png");
     expect(source).toContain("12. 大会を編集する（管理者）");

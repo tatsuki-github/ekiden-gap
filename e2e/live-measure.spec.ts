@@ -91,4 +91,23 @@ test.describe("in-period measurement persists", () => {
     await expect(page.getByText("計測一覧")).toBeVisible();
     await expect(page.getByText("松", { exact: true }).first()).toBeVisible();
   });
+
+  test("tapping every team auto-completes the measurement", async ({
+    page,
+  }) => {
+    deviceId = await seedDeviceAsUser(page, `e2e全タップ_${Date.now()}`);
+    await page.goto(`/races/${raceId}`);
+    await expect(page.getByRole("tab", { name: "計測" })).toBeVisible({
+      timeout: 30_000,
+    });
+    await page.waitForTimeout(800);
+
+    await page.getByRole("button", { name: "A地点" }).click();
+    await page.getByRole("button", { name: "桜" }).click();
+    await page.getByRole("button", { name: "梅" }).click();
+    await page.getByRole("button", { name: "松" }).click();
+
+    await expect(page.getByText("計測一覧")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("まだ計測がありません")).toHaveCount(0);
+  });
 });
