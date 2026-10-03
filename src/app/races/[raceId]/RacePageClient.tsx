@@ -310,110 +310,112 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
 
   useEffect(() => {
     async function load() {
-      // Ensure a device id cookie exists before any join/auto-resume.
-      getOrCreateDeviceId();
+      try {
+        // Ensure a device id cookie exists before any join/auto-resume.
+        getOrCreateDeviceId();
 
-      if (await isCurrentDeviceBlocked()) {
-        setAccessBlocked(true);
-        setLoading(false);
-        return;
-      }
-
-      const { data: raceData, error } = await supabase
-        .from("races")
-        .select("*")
-        .eq("id", raceId)
-        .maybeSingle();
-
-      if (error || !raceData) {
-        setNotFound(true);
-        setLoading(false);
-        return;
-      }
-
-      const [
-        { data: teamsData },
-        { data: observersData },
-        { data: presetsData },
-        knownObserver,
-        profileName,
-      ] = await Promise.all([
-        supabase
-          .from("teams")
-          .select("*")
-          .eq("race_id", raceId)
-          .order("display_order", { ascending: true }),
-        supabase
-          .from("observers")
-          .select("*")
-          .eq("race_id", raceId)
-          .order("name", { ascending: true }),
-        supabase
-          .from("race_presets")
-          .select("*")
-          .eq("race_id", raceId)
-          .order("display_order", { ascending: true }),
-        findObserverForDevice(raceId),
-        resolveDeviceProfileName(),
-      ]);
-
-      const loadedRace = raceData as Race;
-      setRace(loadedRace);
-      setTeams((teamsData ?? []) as Team[]);
-      const loadedObservers = (observersData ?? []) as Observer[];
-      setObservers(loadedObservers);
-      const { locations, comments } = splitPresets(
-        (presetsData ?? []) as RacePreset[]
-      );
-      setLocationPresets(locations);
-      setCommentPresets(comments);
-
-      if (!canMeasureDuringPeriod(loadedRace, new Date())) {
-        setActiveTab("display");
-      }
-
-      if (knownObserver) {
-        if (await isObserverBlocked(knownObserver.id)) {
+        if (await isCurrentDeviceBlocked()) {
           setAccessBlocked(true);
-          setLoading(false);
           return;
         }
-        await Promise.all([
-          bindDeviceToObserver(raceId, knownObserver.id),
-          saveDeviceProfileName(knownObserver.name),
-        ]);
-        const memo = await latestLocationMemo(raceId, knownObserver.id);
-        setLocationMemo(memo);
-        applyJoinedObserver(knownObserver);
-      } else if (profileName) {
-        // Reuse the user's global name — no need to ask again for another race.
-        await ensureParticipationAllowed();
-        const id = crypto.randomUUID();
-        const { data: createdData, error: createError } = await supabase
-          .from("observers")
-          .insert({
-            id,
-            race_id: raceId,
-            name: profileName,
-          })
+
+        const { data: raceData, error } = await supabase
+          .from("races")
           .select("*")
-          .single();
+          .eq("id", raceId)
+          .maybeSingle();
 
-        if (!createError && createdData) {
-          const created = createdData as Observer;
-          await bindDeviceToObserver(raceId, created.id);
-          setObservers((prev) => {
-            if (prev.some((o) => o.id === created.id)) return prev;
-            return [...prev, created].sort((a, b) =>
-              a.name.localeCompare(b.name, "ja")
-            );
-          });
-          setLocationMemo("");
-          applyJoinedObserver(created);
+        if (error || !raceData) {
+          setNotFound(true);
+          return;
         }
-      }
 
-      setLoading(false);
+        const [
+          { data: teamsData },
+          { data: observersData },
+          { data: presetsData },
+          knownObserver,
+          profileName,
+        ] = await Promise.all([
+          supabase
+            .from("teams")
+            .select("*")
+            .eq("race_id", raceId)
+            .order("display_order", { ascending: true }),
+          supabase
+            .from("observers")
+            .select("*")
+            .eq("race_id", raceId)
+            .order("name", { ascending: true }),
+          supabase
+            .from("race_presets")
+            .select("*")
+            .eq("race_id", raceId)
+            .order("display_order", { ascending: true }),
+          findObserverForDevice(raceId),
+          resolveDeviceProfileName(),
+        ]);
+
+        const loadedRace = raceData as Race;
+        setRace(loadedRace);
+        setTeams((teamsData ?? []) as Team[]);
+        const loadedObservers = (observersData ?? []) as Observer[];
+        setObservers(loadedObservers);
+        const { locations, comments } = splitPresets(
+          (presetsData ?? []) as RacePreset[]
+        );
+        setLocationPresets(locations);
+        setCommentPresets(comments);
+
+        if (!canMeasureDuringPeriod(loadedRace, new Date())) {
+          setActiveTab("display");
+        }
+
+        if (knownObserver) {
+          if (await isObserverBlocked(knownObserver.id)) {
+            setAccessBlocked(true);
+            return;
+          }
+          await Promise.all([
+            bindDeviceToObserver(raceId, knownObserver.id),
+            saveDeviceProfileName(knownObserver.name),
+          ]);
+          const memo = await latestLocationMemo(raceId, knownObserver.id);
+          setLocationMemo(memo);
+          applyJoinedObserver(knownObserver);
+        } else if (profileName) {
+          // Reuse the user's global name — no need to ask again for another race.
+          // ensureParticipationAllowed throws after setAccessBlocked(true).
+          await ensureParticipationAllowed();
+          const id = crypto.randomUUID();
+          const { data: createdData, error: createError } = await supabase
+            .from("observers")
+            .insert({
+              id,
+              race_id: raceId,
+              name: profileName,
+            })
+            .select("*")
+            .single();
+
+          if (!createError && createdData) {
+            const created = createdData as Observer;
+            await bindDeviceToObserver(raceId, created.id);
+            setObservers((prev) => {
+              if (prev.some((o) => o.id === created.id)) return prev;
+              return [...prev, created].sort((a, b) =>
+                a.name.localeCompare(b.name, "ja")
+              );
+            });
+            setLocationMemo("");
+            applyJoinedObserver(created);
+          }
+        }
+      } catch {
+        // Blocked auto-join and other load failures must still leave loading.
+      } finally {
+        setLoading(false);
+      }
     }
 
     void load();
@@ -602,32 +604,36 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             onTapTeam={(teamId) => {
               void measurement.tapTeam(teamId);
             }}
-            onSetReference={measurement.setReferenceTeam}
             onUndo={() => {
               void measurement.undo();
             }}
             onComplete={() => {
-              void measurement.complete().then((completed) => {
-                if (completed) {
-                  if (canPersist) {
-                    realtime.upsertSessionLocally(
-                      completed.session,
-                      completed.records
-                    );
-                  } else {
-                    setPracticeSessions((prev) => [
-                      completed.session,
-                      ...prev.filter((s) => s.id !== completed.session.id),
-                    ]);
-                    setPracticeRecordsBySession((prev) => ({
-                      ...prev,
-                      [completed.session.id]: completed.records,
-                    }));
+              void measurement
+                .complete()
+                .then((completed) => {
+                  if (completed) {
+                    if (canPersist) {
+                      realtime.upsertSessionLocally(
+                        completed.session,
+                        completed.records
+                      );
+                    } else {
+                      setPracticeSessions((prev) => [
+                        completed.session,
+                        ...prev.filter((s) => s.id !== completed.session.id),
+                      ]);
+                      setPracticeRecordsBySession((prev) => ({
+                        ...prev,
+                        [completed.session.id]: completed.records,
+                      }));
+                    }
+                    setFocusSessionId(completed.session.id);
+                    setActiveTab("display");
                   }
-                  setFocusSessionId(completed.session.id);
-                }
-                setActiveTab("display");
-              });
+                })
+                .catch(() => {
+                  // Keep the measure tab open so the user can retry sync / complete.
+                });
             }}
             onRetrySync={(recordId) => {
               void measurement.retrySync(recordId);
