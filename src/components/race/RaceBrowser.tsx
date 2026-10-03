@@ -155,7 +155,7 @@ export function RaceBrowser({ isAdmin = false }: RaceBrowserProps) {
                   {summary && (
                     <p className="text-xs text-zinc-500">
                       参加期間: {summary}
-                      {!measuringOpen ? "（いまは表示のみ）" : ""}
+                      {!measuringOpen ? "（期間外・練習可）" : ""}
                     </p>
                   )}
                 </div>

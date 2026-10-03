@@ -30,6 +30,8 @@ type MeasurementHistoryProps = {
   locationPresets?: string[];
   commentPresets?: string[];
   focusSessionId?: string | null;
+  /** Sessions that exist only in this browser (practice / out-of-period). */
+  localOnlySessionIds?: ReadonlySet<string>;
   onFocusHandled?: () => void;
   onUserRenamed: (name: string) => Promise<void>;
   onSessionUpdated: (
@@ -49,6 +51,7 @@ export function MeasurementHistory({
   locationPresets = [],
   commentPresets = [],
   focusSessionId = null,
+  localOnlySessionIds,
   onFocusHandled,
   onUserRenamed,
   onSessionUpdated,
@@ -171,16 +174,18 @@ export function MeasurementHistory({
 
     try {
       await onUserRenamed(trimmedName);
-      const { error: sessionError } = await supabase
-        .from("measurement_sessions")
-        .update({ location_memo: memoValue, comment: commentValue })
-        .eq("id", session.id)
-        .eq("observer_id", currentObserverId);
+      if (!localOnlySessionIds?.has(session.id)) {
+        const { error: sessionError } = await supabase
+          .from("measurement_sessions")
+          .update({ location_memo: memoValue, comment: commentValue })
+          .eq("id", session.id)
+          .eq("observer_id", currentObserverId);
 
-      if (sessionError) {
-        setEditError("保存に失敗しました");
-        setSaving(false);
-        return;
+        if (sessionError) {
+          setEditError("保存に失敗しました");
+          setSaving(false);
+          return;
+        }
       }
 
       onSessionUpdated(session.id, {
@@ -226,27 +231,30 @@ export function MeasurementHistory({
     setDeletingId(session.id);
     setDeleteError(null);
 
-    let query = supabase
-      .from("measurement_sessions")
-      .delete()
-      .eq("id", session.id);
-    // Non-admins may only delete their own sessions.
-    if (!isAdmin) {
-      if (!currentObserverId) {
+    if (!localOnlySessionIds?.has(session.id)) {
+      let query = supabase
+        .from("measurement_sessions")
+        .delete()
+        .eq("id", session.id);
+      // Non-admins may only delete their own sessions.
+      if (!isAdmin) {
+        if (!currentObserverId) {
+          setDeletingId(null);
+          setDeleteError("削除に失敗しました");
+          return;
+        }
+        query = query.eq("observer_id", currentObserverId);
+      }
+
+      const { error } = await query;
+      if (error) {
         setDeletingId(null);
         setDeleteError("削除に失敗しました");
         return;
       }
-      query = query.eq("observer_id", currentObserverId);
     }
 
-    const { error } = await query;
     setDeletingId(null);
-
-    if (error) {
-      setDeleteError("削除に失敗しました");
-      return;
-    }
     setPendingDeleteSession(null);
     onSessionDeleted(session.id);
   };

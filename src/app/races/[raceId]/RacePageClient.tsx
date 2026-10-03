@@ -28,10 +28,17 @@ import {
 } from "@/lib/device/profile";
 import {
   canMeasureDuringPeriod,
-  participationClosedMessage,
+  participationPracticeMessage,
 } from "@/lib/race/participationPeriod";
 import { supabase } from "@/lib/supabase/client";
-import type { Observer, Race, RacePreset, Team } from "@/types/database";
+import type {
+  MeasurementRecord,
+  MeasurementSession,
+  Observer,
+  Race,
+  RacePreset,
+  Team,
+} from "@/types/database";
 
 type RacePageClientProps = {
   raceId: string;
@@ -82,8 +89,17 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   const [activeTab, setActiveTab] = useState<RaceTab>("measure");
   const [focusSessionId, setFocusSessionId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [practiceSessions, setPracticeSessions] = useState<
+    MeasurementSession[]
+  >([]);
+  const [practiceRecordsBySession, setPracticeRecordsBySession] = useState<
+    Record<string, MeasurementRecord[]>
+  >({});
 
   const realtime = useRaceRealtime(raceId);
+  const persistToDatabase = race
+    ? canMeasureDuringPeriod(race, new Date(nowMs))
+    : true;
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -210,6 +226,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     raceId,
     observerId: observerId ?? "",
     locationMemo,
+    persistToDatabase,
   });
 
   const handleLocationMemoChange = useCallback(
@@ -421,38 +438,54 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
 
   const categoryLabel = race.category === "male" ? "男子" : "女子";
   const now = new Date(nowMs);
-  const canMeasure = canMeasureDuringPeriod(race, now);
-  const measureClosedMessage = participationClosedMessage(race, now);
+  const canPersist = canMeasureDuringPeriod(race, now);
+  const practiceMessage = participationPracticeMessage(race, now);
+  const practiceSessionIds = new Set(practiceSessions.map((s) => s.id));
 
   const previousSession =
+    practiceSessions.find(
+      (s) => s.observer_id === observerId && s.status === "completed"
+    ) ??
     realtime.sessions.find(
       (s) => s.observer_id === observerId && s.status === "completed"
     ) ??
+    practiceSessions.find((s) => s.status === "completed") ??
     realtime.sessions.find((s) => s.status === "completed") ??
     null;
   const previousRecords = previousSession
-    ? realtime.recordsBySession[previousSession.id] ?? null
+    ? practiceRecordsBySession[previousSession.id] ??
+      realtime.recordsBySession[previousSession.id] ??
+      null
     : null;
 
   // Show own in-progress session in the bottom list (with 計測中), using local
   // records / heartbeat so it appears immediately and stays marked active.
   const localMeasuring =
     measurement.session?.status === "measuring" ? measurement.session : null;
-  const historySessions = localMeasuring
-    ? realtime.sessions.some((s) => s.id === localMeasuring.id)
-      ? realtime.sessions.map((s) =>
-          s.id === localMeasuring.id ? localMeasuring : s
-        )
-      : [localMeasuring, ...realtime.sessions]
-    : realtime.sessions;
-  const historyRecordsBySession = localMeasuring
-    ? {
-        ...realtime.recordsBySession,
-        [localMeasuring.id]: measurement.records.map(
-          ({ syncStatus: _syncStatus, ...record }) => record
-        ),
-      }
-    : realtime.recordsBySession;
+  const historySessions = [
+    ...(localMeasuring &&
+    !realtime.sessions.some((s) => s.id === localMeasuring.id) &&
+    !practiceSessionIds.has(localMeasuring.id)
+      ? [localMeasuring]
+      : []),
+    ...practiceSessions,
+    ...realtime.sessions.filter((s) => !practiceSessionIds.has(s.id)),
+  ].map((session) =>
+    localMeasuring && session.id === localMeasuring.id
+      ? localMeasuring
+      : session
+  );
+  const historyRecordsBySession = {
+    ...realtime.recordsBySession,
+    ...practiceRecordsBySession,
+    ...(localMeasuring
+      ? {
+          [localMeasuring.id]: measurement.records.map(
+            ({ syncStatus: _syncStatus, ...record }) => record
+          ),
+        }
+      : {}),
+  };
 
   return (
     <div className="mx-auto w-full max-w-md px-4 pb-16">
@@ -484,7 +517,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
                 : "rounded-lg px-3 py-2.5 text-sm font-medium text-zinc-600 dark:text-zinc-400"
             }
           >
-            計測{!canMeasure ? "（期間外）" : ""}
+            計測{!canPersist ? "（練習）" : ""}
           </button>
           <button
             type="button"
@@ -503,7 +536,13 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       </div>
 
       {activeTab === "measure" ? (
-        canMeasure ? (
+        <div className="space-y-4">
+          {practiceMessage && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100">
+              <p className="font-semibold">練習計測モード</p>
+              <p className="mt-1">{practiceMessage}</p>
+            </div>
+          )}
           <MeasurementPanel
             locationMemo={locationMemo}
             onLocationMemoChange={handleLocationMemoChange}
@@ -523,10 +562,21 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             onComplete={() => {
               void measurement.complete().then((completed) => {
                 if (completed) {
-                  realtime.upsertSessionLocally(
-                    completed.session,
-                    completed.records
-                  );
+                  if (canPersist) {
+                    realtime.upsertSessionLocally(
+                      completed.session,
+                      completed.records
+                    );
+                  } else {
+                    setPracticeSessions((prev) => [
+                      completed.session,
+                      ...prev.filter((s) => s.id !== completed.session.id),
+                    ]);
+                    setPracticeRecordsBySession((prev) => ({
+                      ...prev,
+                      [completed.session.id]: completed.records,
+                    }));
+                  }
                   setFocusSessionId(completed.session.id);
                 }
                 setActiveTab("display");
@@ -536,19 +586,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
               void measurement.retrySync(recordId);
             }}
           />
-        ) : (
-          <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-5 text-sm leading-relaxed text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100">
-            <p className="font-semibold">いまは計測できません</p>
-            <p>{measureClosedMessage}</p>
-            <button
-              type="button"
-              onClick={() => setActiveTab("display")}
-              className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-950 dark:border-amber-800 dark:bg-zinc-900 dark:text-amber-100"
-            >
-              表示タブを見る
-            </button>
-          </div>
-        )
+        </div>
       ) : (
         <MeasurementHistory
           sessions={historySessions}
@@ -560,10 +598,19 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           locationPresets={locationPresets}
           commentPresets={commentPresets}
           focusSessionId={focusSessionId}
+          localOnlySessionIds={practiceSessionIds}
           onFocusHandled={handleFocusHandled}
           onUserRenamed={handleRenameUser}
           onSessionUpdated={(sessionId, patch) => {
-            realtime.updateSessionLocally(sessionId, patch);
+            if (practiceSessionIds.has(sessionId)) {
+              setPracticeSessions((prev) =>
+                prev.map((session) =>
+                  session.id === sessionId ? { ...session, ...patch } : session
+                )
+              );
+            } else {
+              realtime.updateSessionLocally(sessionId, patch);
+            }
 
             // Idle draft only: keep next measurement's location in sync with
             // history edits. Leave alone while actively measuring.
@@ -576,7 +623,18 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             setLocationMemo(patch.location_memo ?? "");
           }}
           onSessionDeleted={(sessionId) => {
-            realtime.removeSessionLocally(sessionId);
+            if (practiceSessionIds.has(sessionId)) {
+              setPracticeSessions((prev) =>
+                prev.filter((session) => session.id !== sessionId)
+              );
+              setPracticeRecordsBySession((prev) => {
+                const next = { ...prev };
+                delete next[sessionId];
+                return next;
+              });
+            } else {
+              realtime.removeSessionLocally(sessionId);
+            }
           }}
         />
       )}
