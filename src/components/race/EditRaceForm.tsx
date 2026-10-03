@@ -638,7 +638,7 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
             id="participation-starts-at"
             name="participation_starts_at"
             type="datetime-local"
-            defaultValue={participationStartsAt}
+            value={participationStartsAt}
             onInput={(e) =>
               setParticipationStartsAt((e.target as HTMLInputElement).value)
             }
@@ -655,7 +655,7 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
             id="participation-ends-at"
             name="participation_ends_at"
             type="datetime-local"
-            defaultValue={participationEndsAt}
+            value={participationEndsAt}
             onInput={(e) =>
               setParticipationEndsAt((e.target as HTMLInputElement).value)
             }
