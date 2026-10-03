@@ -89,12 +89,12 @@ export function participationPracticeMessage(
   if (status === "open" || status === "unrestricted") return null;
 
   if (status === "not_started" && period.participation_starts_at) {
-    return `計測開始は ${formatParticipationDateTime(period.participation_starts_at)} です。いまは練習計測ができ、表示にも出ますが保存されません。`;
+    return `計測開始は ${formatParticipationDateTime(period.participation_starts_at)} です。いまは練習計測ができ、表示にも出ますが保存されず、ページを再読み込みすると消えます。`;
   }
   if (status === "ended" && period.participation_ends_at) {
-    return `計測期間は ${formatParticipationDateTime(period.participation_ends_at)} に終了しました。いまは練習計測ができ、表示にも出ますが保存されません。`;
+    return `計測期間は ${formatParticipationDateTime(period.participation_ends_at)} に終了しました。いまは練習計測ができ、表示にも出ますが保存されず、ページを再読み込みすると消えます。`;
   }
-  return "現在は計測期間外です。練習計測ができ、表示にも出ますが保存されません。";
+  return "現在は計測期間外です。練習計測ができ、表示にも出ますが保存されず、ページを再読み込みすると消えます。";
 }
 
 /** @deprecated Prefer participationPracticeMessage — measurement is still allowed as practice. */

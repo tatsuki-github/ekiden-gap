@@ -325,11 +325,23 @@ export function MeasurementHistory({
     );
   }
 
+  const hasPracticeSessions = displaySessions.some((session) =>
+    localOnlySessionIds?.has(session.id)
+  );
+
   return (
     <section className="space-y-4">
       <h2 className="text-base font-semibold text-zinc-700 dark:text-zinc-200">
         計測一覧
       </h2>
+      {hasPracticeSessions && (
+        <p
+          role="status"
+          className="rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2 text-sm text-zinc-700 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-200"
+        >
+          練習の計測は保存されません。ページを再読み込みすると消えます。
+        </p>
+      )}
       {displaySessions.map((session) => {
         const records = [...(recordsBySession[session.id] ?? [])].sort(
           (a, b) => a.measured_at_ms - b.measured_at_ms
@@ -362,6 +374,11 @@ export function MeasurementHistory({
                   {isMeasuring && (
                     <span className="inline-flex items-center rounded bg-amber-500 px-2 py-0.5 text-xs font-bold tracking-wide text-white dark:bg-amber-400 dark:text-amber-950">
                       計測中
+                    </span>
+                  )}
+                  {localOnlySessionIds?.has(session.id) && (
+                    <span className="inline-flex items-center rounded bg-zinc-700 px-2 py-0.5 text-xs font-bold tracking-wide text-white dark:bg-zinc-300 dark:text-zinc-900">
+                      練習・再読み込みで消えます
                     </span>
                   )}
                   <p className="font-medium">

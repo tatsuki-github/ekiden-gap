@@ -6,12 +6,9 @@ import {
   canMeasureDuringPeriod,
   formatParticipationDateTime,
 } from "@/lib/race/participationPeriod";
+import { categoryBadgeClassName, categoryLabel } from "@/lib/race/category";
 import { supabase } from "@/lib/supabase/client";
-import type { Race, RaceCategory } from "@/types/database";
-
-function categoryLabel(category: RaceCategory) {
-  return category === "male" ? "男子" : "女子";
-}
+import type { Race } from "@/types/database";
 
 function periodSummary(race: Race): string | null {
   const { participation_starts_at: start, participation_ends_at: end } = race;
@@ -150,7 +147,9 @@ export function RaceBrowser({ isAdmin = false }: RaceBrowserProps) {
                     )}
                   </div>
                   <p className="text-sm text-zinc-500">
-                    {categoryLabel(race.category)}
+                    <span className={categoryBadgeClassName(race.category)}>
+                      {categoryLabel(race.category)}
+                    </span>
                   </p>
                   {summary && (
                     <p className="text-xs text-zinc-500">

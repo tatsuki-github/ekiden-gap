@@ -30,6 +30,7 @@ import {
   canMeasureDuringPeriod,
   participationPracticeMessage,
 } from "@/lib/race/participationPeriod";
+import { categoryBadgeClassName, categoryLabel } from "@/lib/race/category";
 import { supabase } from "@/lib/supabase/client";
 import type {
   MeasurementRecord,
@@ -436,7 +437,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     );
   }
 
-  const categoryLabel = race.category === "male" ? "男子" : "女子";
   const now = new Date(nowMs);
   const canPersist = canMeasureDuringPeriod(race, now);
   const practiceMessage = participationPracticeMessage(race, now);
@@ -496,7 +496,11 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             <h1 className="truncate text-base font-bold leading-tight">
               {race.name}
             </h1>
-            <p className="text-xs text-zinc-500">{categoryLabel}</p>
+            <p className="text-xs">
+              <span className={categoryBadgeClassName(race.category)}>
+                {categoryLabel(race.category)}
+              </span>
+            </p>
           </div>
           <HelpButton onClick={() => setHelpOpen(true)} />
         </div>
@@ -541,6 +545,9 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100">
               <p className="font-semibold">練習計測モード</p>
               <p className="mt-1">{practiceMessage}</p>
+              <p className="mt-2 font-medium">
+                表示に出ても保存されません。ページを再読み込みすると消えます。
+              </p>
             </div>
           )}
           <MeasurementPanel
