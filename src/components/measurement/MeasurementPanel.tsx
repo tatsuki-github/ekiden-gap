@@ -1,6 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import {
+  getMeasurementStartedAtMs,
+  msUntilAutoCompleteTimeout,
+  shouldAutoCompleteAllTeams,
+} from "@/lib/measurement/autoComplete";
 import { calculateGap, formatGap } from "@/lib/measurement/gap";
 import { orderTeamsByPreviousMeasurement } from "@/lib/measurement/orderTeams";
 import type {
@@ -106,6 +111,8 @@ export function MeasurementPanel({
   const locationSectionRef = useRef<HTMLDivElement>(null);
   const [needsLocationHint, setNeedsLocationHint] = useState(false);
   const [locationPulse, setLocationPulse] = useState(0);
+  const autoCompleteLockRef = useRef(false);
+  const previousRecordCountRef = useRef(0);
 
   const referenceRecord =
     records.find((r) => r.team_id === referenceTeamId) ??
@@ -131,6 +138,45 @@ export function MeasurementPanel({
   useEffect(() => {
     if (hasLocation) setNeedsLocationHint(false);
   }, [hasLocation]);
+
+  // Reset auto-complete lock when a new measurement starts (or is cleared).
+  useEffect(() => {
+    if (records.length === 0) {
+      autoCompleteLockRef.current = false;
+      previousRecordCountRef.current = 0;
+    }
+  }, [records.length]);
+
+  // All teams tapped → finish automatically.
+  useEffect(() => {
+    const prevCount = previousRecordCountRef.current;
+    previousRecordCountRef.current = records.length;
+
+    if (autoCompleteLockRef.current) return;
+    if (!shouldAutoCompleteAllTeams(records, teams.length)) return;
+    // Only fire on the transition into "all tapped" (not on every render).
+    if (prevCount >= teams.length) return;
+
+    autoCompleteLockRef.current = true;
+    onComplete();
+  }, [records, teams.length, onComplete]);
+
+  // 10 minutes after the first tap → finish automatically.
+  useEffect(() => {
+    const startedAt = getMeasurementStartedAtMs(records);
+    if (startedAt == null) return;
+
+    const delay = msUntilAutoCompleteTimeout(startedAt);
+    if (delay == null) return;
+
+    const timer = window.setTimeout(() => {
+      if (autoCompleteLockRef.current) return;
+      autoCompleteLockRef.current = true;
+      onComplete();
+    }, delay);
+
+    return () => window.clearTimeout(timer);
+  }, [records, onComplete]);
 
   const promptForLocation = () => {
     setNeedsLocationHint(true);
@@ -234,15 +280,20 @@ export function MeasurementPanel({
       )}
 
       {isMeasuring && (
-        <div className="grid grid-cols-2 gap-2">
-          <UndoButton disabled={records.length === 0} onUndo={onUndo} />
-          <button
-            type="button"
-            onClick={onComplete}
-            className="w-full rounded-lg border-2 border-zinc-800 px-3 py-3 text-base font-semibold dark:border-zinc-200"
-          >
-            計測終了
-          </button>
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <UndoButton disabled={records.length === 0} onUndo={onUndo} />
+            <button
+              type="button"
+              onClick={onComplete}
+              className="w-full rounded-lg border-2 border-zinc-800 px-3 py-3 text-base font-semibold dark:border-zinc-200"
+            >
+              計測終了
+            </button>
+          </div>
+          <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+            全チームをタップするか、計測開始から10分経つと自動で終了します
+          </p>
         </div>
       )}
 
