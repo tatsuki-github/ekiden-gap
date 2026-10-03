@@ -42,7 +42,7 @@ test.describe("home and help", () => {
     await expect(page.getByText("期間外・練習可").first()).toBeVisible();
   });
 
-  test("opens help guide with practice and admin steps", async ({ page }) => {
+  test("opens help guide with participant steps only", async ({ page }) => {
     deviceId = await seedDeviceAsUser(page, "e2eヘルプユーザー");
     await page.goto(`/races/${raceId}`);
     await expect(page.getByRole("button", { name: "使い方を見る" })).toBeVisible({
@@ -50,9 +50,11 @@ test.describe("home and help", () => {
     });
     await openHelp(page);
     await expect(page.getByText("1. 大会を選ぶ")).toBeVisible();
-    await expect(page.getByText("5. 参加期間と練習計測")).toBeVisible();
+    await expect(page.getByText("4. 参加期間と練習計測")).toBeVisible();
     await expect(page.getByText("練習計測モード")).toBeVisible();
-    await expect(page.getByText("12. 大会を編集する（管理者）")).toBeVisible();
+    await expect(page.getByText("10. 計測を削除する／名前を変える")).toBeVisible();
+    await expect(page.getByText("管理者")).toHaveCount(0);
+    await expect(page.getByText("大会を編集する")).toHaveCount(0);
     await page.getByRole("button", { name: "閉じる" }).last().click();
     await expect(page.getByRole("dialog", { name: "使い方" })).toHaveCount(0);
   });
