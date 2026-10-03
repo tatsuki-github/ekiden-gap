@@ -85,9 +85,15 @@ export function RaceBrowser({ isAdmin = false }: RaceBrowserProps) {
   }, [showSearch, query]);
 
   useEffect(() => {
-    const effectiveQuery = showSearch ? query : "";
+    // Initial / non-search loads should not wait on debounce — remounts (HMR)
+    // can otherwise starve the first fetch and leave「読み込み中…」forever.
+    if (!showSearch || !query.trim()) {
+      void loadRaces("");
+      return;
+    }
+
     const timer = setTimeout(() => {
-      void loadRaces(effectiveQuery);
+      void loadRaces(query);
     }, 250);
     return () => clearTimeout(timer);
   }, [query, loadRaces, showSearch]);

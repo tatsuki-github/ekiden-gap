@@ -336,6 +336,16 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
     }
 
     const trimmedName = name.trim();
+    const blankExistingTeam = teams.find(
+      (t) => Boolean(t.id) && t.name.trim().length === 0
+    );
+    if (blankExistingTeam) {
+      setError(
+        "チーム名を空にできません。不要なチームは削除ボタンで消してください"
+      );
+      return;
+    }
+
     const trimmedTeams = teams
       .map((t) => ({
         id: t.id,

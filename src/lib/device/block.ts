@@ -79,11 +79,35 @@ export async function blockUserForObserver(
 }
 
 export async function unblockDevice(deviceId: string): Promise<void> {
+  // Also clear observer blocks for anyone ever bound to this device,
+  // otherwise auto-resume via knownObserver stays stuck on「利用停止中」.
+  const { data: bindings, error: bindingsError } = await supabase
+    .from("device_observers")
+    .select("observer_id")
+    .eq("device_id", deviceId);
+  if (bindingsError) throw bindingsError;
+
+  const observerIds = [
+    ...new Set(
+      (bindings ?? [])
+        .map((row) => row.observer_id as string)
+        .filter(Boolean)
+    ),
+  ];
+
   const { error } = await supabase
     .from("blocked_devices")
     .delete()
     .eq("device_id", deviceId);
   if (error) throw error;
+
+  if (observerIds.length > 0) {
+    const { error: observerError } = await supabase
+      .from("blocked_observers")
+      .delete()
+      .in("observer_id", observerIds);
+    if (observerError) throw observerError;
+  }
 }
 
 export async function listBlockedDevices(): Promise<BlockedDevice[]> {

@@ -22,7 +22,6 @@ type MeasurementPanelProps = {
   records: LocalMeasurementRecord[];
   referenceTeamId: string | null;
   onTapTeam: (teamId: string) => void;
-  onSetReference: (teamId: string) => void;
   onUndo: () => void;
   onComplete: () => void;
   onRetrySync: (recordId: string) => void;

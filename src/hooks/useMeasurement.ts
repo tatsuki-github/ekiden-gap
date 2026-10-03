@@ -49,13 +49,19 @@ export function useMeasurement({
   const recordsRef = useRef<LocalMeasurementRecord[]>([]);
   const memoRef = useRef(locationMemo);
   const persistRef = useRef(persistToDatabase);
+  const ensureSessionPromiseRef = useRef<Promise<MeasurementSession> | null>(
+    null
+  );
 
-  sessionRef.current = session;
+  // Intentionally do NOT sync sessionRef from render. ensureSession writes the
+  // ref before setSession commits; a concurrent setRecords render would otherwise
+  // clobber the new session back to null and create duplicates.
   recordsRef.current = records;
   memoRef.current = locationMemo;
   persistRef.current = persistToDatabase;
 
   const clearLocalMeasurement = useCallback(() => {
+    ensureSessionPromiseRef.current = null;
     sessionRef.current = null;
     recordsRef.current = [];
     tappedTeamIdsRef.current = new Set();
@@ -66,50 +72,65 @@ export function useMeasurement({
 
   const ensureSession = useCallback(async (): Promise<MeasurementSession> => {
     if (sessionRef.current) return sessionRef.current;
+    if (ensureSessionPromiseRef.current) return ensureSessionPromiseRef.current;
 
-    const trimmedMemo = memoRef.current.trim();
-    const now = new Date().toISOString();
+    const createPromise = (async (): Promise<MeasurementSession> => {
+      // Another tap may have finished while we were queued.
+      if (sessionRef.current) return sessionRef.current;
 
-    if (!persistRef.current) {
-      const created: MeasurementSession = {
-        id: crypto.randomUUID(),
-        race_id: raceId,
-        observer_id: observerId,
-        latitude: null,
-        longitude: null,
-        location_memo: trimmedMemo.length > 0 ? trimmedMemo : null,
-        comment: null,
-        status: "measuring",
-        last_seen_at: now,
-        created_at: now,
-        completed_at: null,
-      };
+      const trimmedMemo = memoRef.current.trim();
+      const now = new Date().toISOString();
+
+      if (!persistRef.current) {
+        const created: MeasurementSession = {
+          id: crypto.randomUUID(),
+          race_id: raceId,
+          observer_id: observerId,
+          latitude: null,
+          longitude: null,
+          location_memo: trimmedMemo.length > 0 ? trimmedMemo : null,
+          comment: null,
+          status: "measuring",
+          last_seen_at: now,
+          created_at: now,
+          completed_at: null,
+        };
+        sessionRef.current = created;
+        setSession(created);
+        return created;
+      }
+
+      const { data, error } = await supabase
+        .from("measurement_sessions")
+        .insert({
+          race_id: raceId,
+          observer_id: observerId,
+          location_memo: trimmedMemo.length > 0 ? trimmedMemo : null,
+          comment: null,
+          status: "measuring",
+          last_seen_at: now,
+        })
+        .select("*")
+        .single();
+
+      if (error || !data) {
+        throw error ?? new Error("Failed to create session");
+      }
+
+      const created = data as MeasurementSession;
       sessionRef.current = created;
       setSession(created);
       return created;
+    })();
+
+    ensureSessionPromiseRef.current = createPromise;
+    try {
+      return await createPromise;
+    } finally {
+      if (ensureSessionPromiseRef.current === createPromise) {
+        ensureSessionPromiseRef.current = null;
+      }
     }
-
-    const { data, error } = await supabase
-      .from("measurement_sessions")
-      .insert({
-        race_id: raceId,
-        observer_id: observerId,
-        location_memo: trimmedMemo.length > 0 ? trimmedMemo : null,
-        comment: null,
-        status: "measuring",
-        last_seen_at: now,
-      })
-      .select("*")
-      .single();
-
-    if (error || !data) {
-      throw error ?? new Error("Failed to create session");
-    }
-
-    const created = data as MeasurementSession;
-    sessionRef.current = created;
-    setSession(created);
-    return created;
   }, [raceId, observerId]);
 
   const syncLocationMemo = useCallback(async (value: string) => {
@@ -189,6 +210,25 @@ export function useMeasurement({
       sessionRef.current = null;
       setSession(null);
       return;
+    }
+
+    // Best-effort flush of unsynced taps before completing the session.
+    for (const record of recordsRef.current) {
+      if (record.syncStatus === "synced") continue;
+      void fetch(`${supabaseUrl}/rest/v1/measurement_records`, {
+        method: "POST",
+        headers: {
+          ...headers,
+          Prefer: "return=minimal,resolution=merge-duplicates",
+        },
+        body: JSON.stringify({
+          id: record.id,
+          session_id: current.id,
+          team_id: record.team_id,
+          measured_at_ms: record.measured_at_ms,
+        }),
+        keepalive: true,
+      });
     }
 
     const completedAt = new Date().toISOString();
@@ -388,6 +428,11 @@ export function useMeasurement({
   }, []);
 
   const complete = useCallback(async () => {
+    // Fast taps can open complete() while the session insert is still in flight.
+    if (ensureSessionPromiseRef.current) {
+      await ensureSessionPromiseRef.current;
+    }
+
     const current = sessionRef.current;
     if (!current || current.status !== "measuring") return null;
     if (recordsRef.current.length === 0) return null;
@@ -395,7 +440,7 @@ export function useMeasurement({
     const completedAt = new Date().toISOString();
 
     if (persistRef.current) {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("measurement_sessions")
         .update({
           status: "completed",
@@ -403,10 +448,25 @@ export function useMeasurement({
           last_seen_at: completedAt,
         })
         .eq("id", current.id)
-        .eq("status", "measuring");
+        .eq("status", "measuring")
+        .select("id")
+        .maybeSingle();
 
       if (error) {
         throw error;
+      }
+
+      // Session may already have been completed by leave/reopen cleanup.
+      if (!data) {
+        const { data: existing, error: existingError } = await supabase
+          .from("measurement_sessions")
+          .select("id, status")
+          .eq("id", current.id)
+          .maybeSingle();
+        if (existingError) throw existingError;
+        if (!existing || existing.status !== "completed") {
+          throw new Error("Failed to complete measurement session");
+        }
       }
     }
 
@@ -433,12 +493,19 @@ export function useMeasurement({
     if (!observerId) return;
 
     let cancelled = false;
+    // Snapshot before the async cleanup so a session started while we wait
+    // is not closed or wiped (race with fast taps after auto-join).
+    const createdBefore = new Date().toISOString();
 
     const resetForOpen = async () => {
       if (persistRef.current) {
-        await closeObserverMeasuringSessions(raceId, observerId);
+        await closeObserverMeasuringSessions(raceId, observerId, {
+          createdBefore,
+          exceptSessionId: sessionRef.current?.id,
+        });
       }
       if (cancelled) return;
+      if (sessionRef.current?.status === "measuring") return;
       clearLocalMeasurement();
     };
 
@@ -457,10 +524,24 @@ export function useMeasurement({
     };
   }, [raceId, observerId, clearLocalMeasurement]);
 
-  // Switching between live / practice mode drops any in-progress local session.
+  // Switching between live / practice mode must close any in-progress DB
+  // session (otherwise orphans stay "measuring") and drop local taps.
+  const prevPersistRef = useRef(persistToDatabase);
   useEffect(() => {
+    const wasPersisting = prevPersistRef.current;
+    prevPersistRef.current = persistToDatabase;
+    if (wasPersisting === persistToDatabase) return;
+
+    if (wasPersisting && sessionRef.current?.status === "measuring") {
+      const previousPersist = persistRef.current;
+      persistRef.current = true;
+      leaveMeasuringSession();
+      persistRef.current = previousPersist;
+      return;
+    }
+
     clearLocalMeasurement();
-  }, [persistToDatabase, clearLocalMeasurement]);
+  }, [persistToDatabase, clearLocalMeasurement, leaveMeasuringSession]);
 
   const retrySync = useCallback(
     async (recordId: string) => {

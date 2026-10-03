@@ -103,6 +103,8 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
     );
 
     if (teamsError) {
+      // Roll back the race row so we don't leave an empty orphan race.
+      await supabase.from("races").delete().eq("id", race.id);
       setError("チームの登録に失敗しました");
       setSubmitting(false);
       return;
