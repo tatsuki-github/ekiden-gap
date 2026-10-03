@@ -110,4 +110,42 @@ test.describe("in-period measurement persists", () => {
     await expect(page.getByText("計測一覧")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText("まだ計測がありません")).toHaveCount(0);
   });
+
+  test("keeps team order fixed while measuring, then applies pass order next", async ({
+    page,
+  }) => {
+    deviceId = await seedDeviceAsUser(page, `e2e順番_${Date.now()}`);
+    await page.goto(`/races/${raceId}`);
+    await expect(page.getByRole("tab", { name: "計測" })).toBeVisible({
+      timeout: 30_000,
+    });
+    await page.waitForTimeout(800);
+
+    const teamNamesInOrder = () =>
+      page.locator("div.grid.grid-cols-2 button span.font-semibold").allTextContents();
+
+    await page.getByRole("button", { name: "A地点" }).click();
+    // Pass order reverse of display_order: 松 → 梅 → 桜
+    await page.getByRole("button", { name: "松" }).click();
+    await expect(page.getByRole("button", { name: /✓ 松/ })).toBeVisible();
+    // Still display order during measure (桜, 梅, 松) — not reshuffled.
+    await expect.poll(async () => teamNamesInOrder()).toEqual([
+      "桜",
+      "梅",
+      "✓ 松",
+    ]);
+
+    await page.getByRole("button", { name: "梅" }).click();
+    await page.getByRole("button", { name: "桜" }).click();
+    await expect(page.getByText("計測一覧")).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole("tab", { name: "計測" }).click();
+    await page.getByRole("button", { name: "ゴール" }).click();
+    // Next measurement adopts previous pass order: 松, 梅, 桜
+    await expect.poll(async () => teamNamesInOrder()).toEqual([
+      "松",
+      "梅",
+      "桜",
+    ]);
+  });
 });
