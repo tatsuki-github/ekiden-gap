@@ -319,6 +319,7 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (submitting || deleting) return;
     setError(null);
 
     // Capture before any await — React nulls synthetic event.currentTarget.
@@ -375,125 +376,117 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
     }
 
     setSubmitting(true);
+    try {
+      const originalIds = teams
+        .map((t) => t.id)
+        .filter((id): id is string => Boolean(id));
 
-    const originalIds = teams
-      .map((t) => t.id)
-      .filter((id): id is string => Boolean(id));
+      const { error: raceError } = await supabase
+        .from("races")
+        .update({
+          name: trimmedName,
+          category,
+          participation_starts_at: startsAt,
+          participation_ends_at: endsAt,
+        })
+        .eq("id", raceId);
 
-    const { error: raceError } = await supabase
-      .from("races")
-      .update({
-        name: trimmedName,
-        category,
-        participation_starts_at: startsAt,
-        participation_ends_at: endsAt,
-      })
-      .eq("id", raceId);
+      if (raceError) {
+        setError("大会の更新に失敗しました");
+        return;
+      }
 
-    if (raceError) {
-      setError("大会の更新に失敗しました");
-      setSubmitting(false);
-      return;
-    }
+      // Confirm the period actually persisted (avoid silent no-op / stale UI).
+      const { data: savedRace, error: savedError } = await supabase
+        .from("races")
+        .select("participation_starts_at, participation_ends_at")
+        .eq("id", raceId)
+        .single();
+      if (savedError || !savedRace) {
+        setError("参加期間の保存確認に失敗しました");
+        return;
+      }
+      const savedStarts = toHourLocalInputValue(
+        (savedRace.participation_starts_at as string | null) ?? null
+      );
+      const savedEnds = toHourLocalInputValue(
+        (savedRace.participation_ends_at as string | null) ?? null
+      );
+      if (
+        savedStarts !== toHourLocalInputValue(startsAt) ||
+        savedEnds !== toHourLocalInputValue(endsAt)
+      ) {
+        setError("参加期間が保存されていません。もう一度保存してください");
+        setParticipationStartsAt(savedStarts);
+        setParticipationEndsAt(savedEnds);
+        setPeriodInputKey((key) => key + 1);
+        return;
+      }
 
-    // Confirm the period actually persisted (avoid silent no-op / stale UI).
-    const { data: savedRace, error: savedError } = await supabase
-      .from("races")
-      .select("participation_starts_at, participation_ends_at")
-      .eq("id", raceId)
-      .single();
-    if (savedError || !savedRace) {
-      setError("参加期間の保存確認に失敗しました");
-      setSubmitting(false);
-      return;
-    }
-    const savedStarts = toHourLocalInputValue(
-      (savedRace.participation_starts_at as string | null) ?? null
-    );
-    const savedEnds = toHourLocalInputValue(
-      (savedRace.participation_ends_at as string | null) ?? null
-    );
-    if (
-      savedStarts !== toHourLocalInputValue(startsAt) ||
-      savedEnds !== toHourLocalInputValue(endsAt)
-    ) {
-      setError("参加期間が保存されていません。もう一度保存してください");
-      setParticipationStartsAt(savedStarts);
-      setParticipationEndsAt(savedEnds);
-      setPeriodInputKey((key) => key + 1);
-      setSubmitting(false);
-      return;
-    }
-
-    for (let i = 0; i < trimmedTeams.length; i++) {
-      const team = trimmedTeams[i];
-      if (team.id) {
-        const { error: teamError } = await supabase
-          .from("teams")
-          .update({
+      const teamResults = await Promise.all(
+        trimmedTeams.map(async (team, i) => {
+          if (team.id) {
+            return supabase
+              .from("teams")
+              .update({
+                name: team.name,
+                display_order: i,
+                color: team.color,
+                accent_color: team.accentColor,
+              })
+              .eq("id", team.id);
+          }
+          return supabase.from("teams").insert({
+            race_id: raceId,
             name: team.name,
             display_order: i,
             color: team.color,
             accent_color: team.accentColor,
-          })
-          .eq("id", team.id);
-        if (teamError) {
-          setError("チームの更新に失敗しました");
-          setSubmitting(false);
-          return;
-        }
-      } else {
-        const { error: teamError } = await supabase.from("teams").insert({
-          race_id: raceId,
-          name: team.name,
-          display_order: i,
-          color: team.color,
-          accent_color: team.accentColor,
-        });
-        if (teamError) {
-          setError("チームの追加に失敗しました");
-          setSubmitting(false);
-          return;
-        }
-      }
-    }
-
-    const keptIds = new Set(
-      trimmedTeams.map((t) => t.id).filter((id): id is string => Boolean(id))
-    );
-    const toDelete = originalIds.filter((id) => !keptIds.has(id));
-
-    if (toDelete.length > 0) {
-      const { error: deleteError } = await supabase
-        .from("teams")
-        .delete()
-        .in("id", toDelete);
-
-      if (deleteError) {
-        setError(
-          "一部のチームを削除できませんでした（計測記録がある可能性があります）"
-        );
-        setSubmitting(false);
+          });
+        })
+      );
+      if (teamResults.some((result) => result.error)) {
+        setError("チームの更新に失敗しました");
         return;
       }
-    }
 
-    const locationError = await syncPresets("location", locations);
-    if (locationError) {
-      setError(locationError);
+      const keptIds = new Set(
+        trimmedTeams.map((t) => t.id).filter((id): id is string => Boolean(id))
+      );
+      const toDelete = originalIds.filter((id) => !keptIds.has(id));
+
+      if (toDelete.length > 0) {
+        const { error: deleteError } = await supabase
+          .from("teams")
+          .delete()
+          .in("id", toDelete);
+
+        if (deleteError) {
+          setError(
+            "一部のチームを削除できませんでした（計測記録がある可能性があります）"
+          );
+          return;
+        }
+      }
+
+      const locationError = await syncPresets("location", locations);
+      if (locationError) {
+        setError(locationError);
+        return;
+      }
+
+      const commentError = await syncPresets("comment", comments);
+      if (commentError) {
+        setError(commentError);
+        return;
+      }
+
+      router.replace(`/races/${raceId}`);
+    } catch {
+      setError("大会の更新に失敗しました");
+    } finally {
       setSubmitting(false);
-      return;
     }
-
-    const commentError = await syncPresets("comment", comments);
-    if (commentError) {
-      setError(commentError);
-      setSubmitting(false);
-      return;
-    }
-
-    router.push(`/races/${raceId}`);
-    router.refresh();
   };
 
   const handleDeleteRace = async () => {
@@ -506,21 +499,25 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
 
     setDeleting(true);
     setError(null);
+    try {
+      const { error: deleteError } = await supabase
+        .from("races")
+        .delete()
+        .eq("id", raceId);
 
-    const { error: deleteError } = await supabase
-      .from("races")
-      .delete()
-      .eq("id", raceId);
+      if (deleteError) {
+        setError("大会の削除に失敗しました");
+        setConfirmDeleteOpen(false);
+        return;
+      }
 
-    if (deleteError) {
+      router.replace("/");
+    } catch {
       setError("大会の削除に失敗しました");
-      setDeleting(false);
       setConfirmDeleteOpen(false);
-      return;
+    } finally {
+      setDeleting(false);
     }
-
-    router.push("/");
-    router.refresh();
   };
 
   const raceLabel = name.trim() || "この大会";
