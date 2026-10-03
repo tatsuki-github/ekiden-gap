@@ -545,9 +545,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100">
               <p className="font-semibold">練習計測モード</p>
               <p className="mt-1">{practiceMessage}</p>
-              <p className="mt-2 font-medium">
-                表示に出ても保存されません。ページを再読み込みすると消えます。
-              </p>
             </div>
           )}
           <MeasurementPanel
