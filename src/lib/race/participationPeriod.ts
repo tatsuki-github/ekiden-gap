@@ -55,37 +55,60 @@ function tokyoParts(date: Date): TokyoParts | null {
   return { year, month, day, hour, minute };
 }
 
-/** Build an ISO timestamptz for a Japan-time wall clock hour. */
+/**
+ * Build an ISO timestamptz for a Japan-time wall clock (minute precision).
+ * Seconds/ms are always 0. Asia/Tokyo is permanently UTC+9.
+ */
+export function tokyoLocalToIso(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute = 0
+): string {
+  const utcMs = Date.UTC(year, month - 1, day, hour - 9, minute, 0, 0);
+  return new Date(utcMs).toISOString();
+}
+
+/** @deprecated Prefer tokyoLocalToIso — kept for hour-only call sites/tests. */
 export function tokyoHourToIso(
   year: number,
   month: number,
   day: number,
   hour: number
 ): string {
-  // Asia/Tokyo is permanently UTC+9.
-  const utcMs = Date.UTC(year, month - 1, day, hour - 9, 0, 0, 0);
-  return new Date(utcMs).toISOString();
+  return tokyoLocalToIso(year, month, day, hour, 0);
+}
+
+/** Truncate a Date to the Japan-time minute (seconds/ms = 0). */
+export function truncateToLocalMinute(date: Date): Date {
+  const parts = tokyoParts(date);
+  if (!parts) return new Date(NaN);
+  return new Date(
+    tokyoLocalToIso(parts.year, parts.month, parts.day, parts.hour, parts.minute)
+  );
 }
 
 /** Truncate a Date to the Japan-time hour (minutes/seconds/ms = 0). */
 export function truncateToLocalHour(date: Date): Date {
   const parts = tokyoParts(date);
   if (!parts) return new Date(NaN);
-  return new Date(tokyoHourToIso(parts.year, parts.month, parts.day, parts.hour));
+  return new Date(tokyoLocalToIso(parts.year, parts.month, parts.day, parts.hour, 0));
 }
 
-/** Format ISO timestamptz as `YYYY-MM-DDTHH:00` for datetime-local (Japan time). */
+/** Format ISO timestamptz as `YYYY-MM-DDTHH:mm` for datetime-local (Japan time). */
 export function toHourLocalInputValue(iso: string | null | undefined): string {
   if (!iso) return "";
   const date = new Date(iso);
   const parts = tokyoParts(date);
   if (!parts) return "";
-  return `${parts.year}-${pad2(parts.month)}-${pad2(parts.day)}T${pad2(parts.hour)}:00`;
+  return `${parts.year}-${pad2(parts.month)}-${pad2(parts.day)}T${pad2(parts.hour)}:${pad2(parts.minute)}`;
 }
 
 /**
- * Parse datetime-local hour value as Japan wall time into ISO timestamptz.
- * Minutes are cleared. Device timezone must not affect the stored instant.
+ * Parse datetime-local value as Japan wall time into ISO timestamptz.
+ * Minutes are kept; seconds are cleared. Device timezone must not affect
+ * the stored instant.
  */
 export function fromHourLocalInputValue(
   value: string | null | undefined
@@ -99,18 +122,30 @@ export function fromHourLocalInputValue(
     const month = Number(match[2]);
     const day = Number(match[3]);
     const hour = Number(match[4]);
-    if ([year, month, day, hour].some((n) => !Number.isFinite(n))) return null;
-    if (month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23) {
+    const minute = Number(match[5]);
+    if ([year, month, day, hour, minute].some((n) => !Number.isFinite(n))) {
       return null;
     }
-    return tokyoHourToIso(year, month, day, hour);
+    if (
+      month < 1 ||
+      month > 12 ||
+      day < 1 ||
+      day > 31 ||
+      hour < 0 ||
+      hour > 23 ||
+      minute < 0 ||
+      minute > 59
+    ) {
+      return null;
+    }
+    return tokyoLocalToIso(year, month, day, hour, minute);
   }
 
   const date = new Date(trimmed);
   if (Number.isNaN(date.getTime())) return null;
-  const parts = tokyoParts(truncateToLocalHour(date));
+  const parts = tokyoParts(truncateToLocalMinute(date));
   if (!parts) return null;
-  return tokyoHourToIso(parts.year, parts.month, parts.day, parts.hour);
+  return tokyoLocalToIso(parts.year, parts.month, parts.day, parts.hour, parts.minute);
 }
 
 export function getParticipationPeriodStatus(
@@ -151,7 +186,7 @@ export function formatParticipationDateTime(iso: string): string {
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
-  }).format(truncateToLocalHour(date));
+  }).format(truncateToLocalMinute(date));
 }
 
 /** Compact range for race cards / headers (Japan time). */
@@ -246,7 +281,7 @@ export type ParticipationPeriodDraft = {
  * Apply a datetime-local edit for one period field.
  *
  * Mobile pickers often fire a late `change`/`input` that restores the
- * pre-focus value after the user already chose a new hour (scroll-dismiss /
+ * pre-focus value after the user already chose a new time (scroll-dismiss /
  * cancel). Ignore that revert so the trusted draft keeps the chosen value.
  */
 export function applyParticipationPeriodFieldEdit(
