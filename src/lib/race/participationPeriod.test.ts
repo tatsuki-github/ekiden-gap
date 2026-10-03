@@ -105,7 +105,8 @@ describe("participationPeriod", () => {
       new Date("2026-10-03T09:00:00.000Z")
     );
     expect(message).toContain("練習計測");
-    expect(message).toContain("保存されません");
+    expect(message).toContain("保存されず");
+    expect(message).toContain("再読み込みすると消えます");
   });
 
   it("truncateToLocalHour clears sub-hour fields", () => {

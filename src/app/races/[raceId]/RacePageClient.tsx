@@ -30,6 +30,7 @@ import {
   canMeasureDuringPeriod,
   participationPracticeMessage,
 } from "@/lib/race/participationPeriod";
+import { categoryBadgeClassName, categoryLabel } from "@/lib/race/category";
 import { supabase } from "@/lib/supabase/client";
 import type {
   MeasurementRecord,
@@ -436,7 +437,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     );
   }
 
-  const categoryLabel = race.category === "male" ? "男子" : "女子";
   const now = new Date(nowMs);
   const canPersist = canMeasureDuringPeriod(race, now);
   const practiceMessage = participationPracticeMessage(race, now);
@@ -496,7 +496,11 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             <h1 className="truncate text-base font-bold leading-tight">
               {race.name}
             </h1>
-            <p className="text-xs text-zinc-500">{categoryLabel}</p>
+            <p className="text-xs">
+              <span className={categoryBadgeClassName(race.category)}>
+                {categoryLabel(race.category)}
+              </span>
+            </p>
           </div>
           <HelpButton onClick={() => setHelpOpen(true)} />
         </div>
