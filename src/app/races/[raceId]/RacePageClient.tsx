@@ -26,6 +26,10 @@ import {
   resolveDeviceProfileName,
   saveDeviceProfileName,
 } from "@/lib/device/profile";
+import {
+  canMeasureDuringPeriod,
+  participationClosedMessage,
+} from "@/lib/race/participationPeriod";
 import { supabase } from "@/lib/supabase/client";
 import type { Observer, Race, RacePreset, Team } from "@/types/database";
 
@@ -77,8 +81,16 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   const [helpOpen, setHelpOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<RaceTab>("measure");
   const [focusSessionId, setFocusSessionId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const realtime = useRaceRealtime(raceId);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const ensureParticipationAllowed = useCallback(
     async (targetObserverId?: string) => {
@@ -284,7 +296,8 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         resolveDeviceProfileName(),
       ]);
 
-      setRace(raceData as Race);
+      const loadedRace = raceData as Race;
+      setRace(loadedRace);
       setTeams((teamsData ?? []) as Team[]);
       const loadedObservers = (observersData ?? []) as Observer[];
       setObservers(loadedObservers);
@@ -293,6 +306,10 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       );
       setLocationPresets(locations);
       setCommentPresets(comments);
+
+      if (!canMeasureDuringPeriod(loadedRace, new Date())) {
+        setActiveTab("display");
+      }
 
       if (knownObserver) {
         if (await isObserverBlocked(knownObserver.id)) {
@@ -403,6 +420,9 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   }
 
   const categoryLabel = race.category === "male" ? "男子" : "女子";
+  const now = new Date(nowMs);
+  const canMeasure = canMeasureDuringPeriod(race, now);
+  const measureClosedMessage = participationClosedMessage(race, now);
 
   const previousSession =
     realtime.sessions.find(
@@ -464,7 +484,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
                 : "rounded-lg px-3 py-2.5 text-sm font-medium text-zinc-600 dark:text-zinc-400"
             }
           >
-            計測
+            計測{!canMeasure ? "（期間外）" : ""}
           </button>
           <button
             type="button"
@@ -483,38 +503,52 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       </div>
 
       {activeTab === "measure" ? (
-        <MeasurementPanel
-          locationMemo={locationMemo}
-          onLocationMemoChange={handleLocationMemoChange}
-          onAddLocationPreset={handleAddLocationPreset}
-          locationPresets={locationPresets}
-          teams={teams}
-          previousRecords={previousRecords}
-          records={measurement.records}
-          referenceTeamId={measurement.referenceTeamId}
-          onTapTeam={(teamId) => {
-            void measurement.tapTeam(teamId);
-          }}
-          onSetReference={measurement.setReferenceTeam}
-          onUndo={() => {
-            void measurement.undo();
-          }}
-          onComplete={() => {
-            void measurement.complete().then((completed) => {
-              if (completed) {
-                realtime.upsertSessionLocally(
-                  completed.session,
-                  completed.records
-                );
-                setFocusSessionId(completed.session.id);
-              }
-              setActiveTab("display");
-            });
-          }}
-          onRetrySync={(recordId) => {
-            void measurement.retrySync(recordId);
-          }}
-        />
+        canMeasure ? (
+          <MeasurementPanel
+            locationMemo={locationMemo}
+            onLocationMemoChange={handleLocationMemoChange}
+            onAddLocationPreset={handleAddLocationPreset}
+            locationPresets={locationPresets}
+            teams={teams}
+            previousRecords={previousRecords}
+            records={measurement.records}
+            referenceTeamId={measurement.referenceTeamId}
+            onTapTeam={(teamId) => {
+              void measurement.tapTeam(teamId);
+            }}
+            onSetReference={measurement.setReferenceTeam}
+            onUndo={() => {
+              void measurement.undo();
+            }}
+            onComplete={() => {
+              void measurement.complete().then((completed) => {
+                if (completed) {
+                  realtime.upsertSessionLocally(
+                    completed.session,
+                    completed.records
+                  );
+                  setFocusSessionId(completed.session.id);
+                }
+                setActiveTab("display");
+              });
+            }}
+            onRetrySync={(recordId) => {
+              void measurement.retrySync(recordId);
+            }}
+          />
+        ) : (
+          <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-5 text-sm leading-relaxed text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100">
+            <p className="font-semibold">いまは計測できません</p>
+            <p>{measureClosedMessage}</p>
+            <button
+              type="button"
+              onClick={() => setActiveTab("display")}
+              className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-950 dark:border-amber-800 dark:bg-zinc-900 dark:text-amber-100"
+            >
+              表示タブを見る
+            </button>
+          </div>
+        )
       ) : (
         <MeasurementHistory
           sessions={historySessions}
