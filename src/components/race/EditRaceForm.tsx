@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { HomeLink } from "@/components/HomeLink";
@@ -9,8 +9,8 @@ import { isAdminName } from "@/lib/admin";
 import { resolveDeviceProfileName } from "@/lib/device/profile";
 import { categoryBadgeClassName } from "@/lib/race/category";
 import {
+  commitParticipationPeriodFormValues,
   fromHourLocalInputValue,
-  readParticipationPeriodFormValues,
   toHourLocalInputValue,
   validateParticipationPeriod,
 } from "@/lib/race/participationPeriod";
@@ -65,6 +65,13 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (error) {
+      errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [error]);
 
   useEffect(() => {
     async function load() {
@@ -320,22 +327,24 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submitting || deleting) return;
+
+    // Capture + blur BEFORE any setState/await. Native datetime pickers often
+    // commit on blur; setSubmitting first can remount/reset uncontrolled inputs.
+    const form = e.currentTarget;
+    const { rawStarts, rawEnds } = commitParticipationPeriodFormValues(form, {
+      rawStarts: participationStartsAt,
+      rawEnds: participationEndsAt,
+    });
+    const startsAt = fromHourLocalInputValue(rawStarts);
+    const endsAt = fromHourLocalInputValue(rawEnds);
+    const periodError = validateParticipationPeriod(startsAt, endsAt);
+
     setError(null);
-    // Show feedback immediately — do not await anything first.
-    // Native datetime-local step validation used to block submit with no UI change.
+    setParticipationStartsAt(rawStarts);
+    setParticipationEndsAt(rawEnds);
     setSubmitting(true);
 
     try {
-      // Capture before any await — React nulls synthetic event.currentTarget.
-      // Read native datetime-local values (uncontrolled) so picker changes stick.
-      const form = e.currentTarget;
-      const { rawStarts, rawEnds } = readParticipationPeriodFormValues(form);
-      setParticipationStartsAt(rawStarts);
-      setParticipationEndsAt(rawEnds);
-      const startsAt = fromHourLocalInputValue(rawStarts);
-      const endsAt = fromHourLocalInputValue(rawEnds);
-      const periodError = validateParticipationPeriod(startsAt, endsAt);
-
       const profileName = await resolveDeviceProfileName();
       if (!isAdminName(profileName)) {
         setError("大会の編集は管理者のみ実行できます");
@@ -617,6 +626,10 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
             name="participation_starts_at"
             type="datetime-local"
             defaultValue={participationStartsAt}
+            onInput={(e) =>
+              setParticipationStartsAt((e.target as HTMLInputElement).value)
+            }
+            onChange={(e) => setParticipationStartsAt(e.target.value)}
             className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
           />
         </div>
@@ -630,6 +643,10 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
             name="participation_ends_at"
             type="datetime-local"
             defaultValue={participationEndsAt}
+            onInput={(e) =>
+              setParticipationEndsAt((e.target as HTMLInputElement).value)
+            }
+            onChange={(e) => setParticipationEndsAt(e.target.value)}
             className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-3 text-base text-zinc-900 outline-none focus:border-zinc-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
           />
         </div>
@@ -815,7 +832,16 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
         </button>
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && (
+        <p
+          ref={errorRef}
+          className="text-sm text-red-600"
+          role="alert"
+          aria-live="assertive"
+        >
+          {error}
+        </p>
+      )}
 
       <button
         type="submit"

@@ -28,6 +28,7 @@ import {
 } from "@/lib/device/profile";
 import {
   canMeasureDuringPeriod,
+  formatParticipationPeriodRange,
   participationPracticeMessage,
 } from "@/lib/race/participationPeriod";
 import { categoryBadgeClassName, categoryLabel } from "@/lib/race/category";
@@ -134,6 +135,9 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       );
       setNowMs(Date.now());
     };
+
+    // Soft-nav back from /edit often keeps this page warm — refresh immediately.
+    void refreshRacePeriod();
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
@@ -490,6 +494,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   const now = new Date(nowMs);
   const canPersist = canMeasureDuringPeriod(race, now);
   const practiceMessage = participationPracticeMessage(race, now);
+  const periodRange = formatParticipationPeriodRange(race);
   const practiceSessionIds = new Set(practiceSessions.map((s) => s.id));
 
   const previousSession =
@@ -551,6 +556,11 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
                 {categoryLabel(race.category)}
               </span>
             </p>
+            {periodRange && (
+              <p className="mt-0.5 truncate text-[11px] text-zinc-500">
+                参加期間: {periodRange}
+              </p>
+            )}
           </div>
           <HelpButton onClick={() => setHelpOpen(true)} />
         </div>
