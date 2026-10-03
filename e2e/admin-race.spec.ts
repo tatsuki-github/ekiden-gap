@@ -110,6 +110,44 @@ test.describe("admin create / edit race", () => {
     );
   });
 
+  test("saved period appears on race page header and home", async ({
+    page,
+  }) => {
+    const created = await createRaceViaApi({
+      name: `[e2e] 期間表示 ${Date.now()}`,
+      startsAt: futureIso(10),
+      endsAt: futureIso(20),
+      teams: ["甲", "乙"],
+    });
+    createdRaceIds.push(created.raceId);
+
+    deviceId = await seedDeviceAsAdmin(page);
+    await page.goto(`/races/${created.raceId}/edit`);
+    await expect(page.getByRole("button", { name: "変更を保存" })).toBeVisible({
+      timeout: 30_000,
+    });
+
+    await page.locator("#participation-starts-at").fill("2030-03-20T08:00");
+    await page.locator("#participation-ends-at").fill("2030-03-20T11:00");
+    await page.getByRole("button", { name: "変更を保存" }).click();
+    await expect(page).toHaveURL(new RegExp(`/races/${created.raceId}$`), {
+      timeout: 30_000,
+    });
+
+    await expect(
+      page.getByText("参加期間: 2030年3月20日 8:00 〜 2030年3月20日 11:00", {
+        exact: false,
+      })
+    ).toBeVisible({ timeout: 15_000 });
+
+    await page.goto("/");
+    await expect(
+      page.getByText("2030年3月20日 8:00 〜 2030年3月20日 11:00", {
+        exact: false,
+      })
+    ).toBeVisible({ timeout: 15_000 });
+  });
+
   test("save works when period inputs include minutes (many teams)", async ({
     page,
   }) => {

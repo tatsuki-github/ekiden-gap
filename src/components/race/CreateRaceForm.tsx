@@ -6,8 +6,8 @@ import { isAdminName } from "@/lib/admin";
 import { resolveDeviceProfileName } from "@/lib/device/profile";
 import { categoryBadgeClassName } from "@/lib/race/category";
 import {
+  commitParticipationPeriodFormValues,
   fromHourLocalInputValue,
-  readParticipationPeriodFormValues,
   validateParticipationPeriod,
 } from "@/lib/race/participationPeriod";
 import { supabase } from "@/lib/supabase/client";
@@ -36,17 +36,18 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submitting) return;
+
+    // Capture + blur before setState/await so native pickers commit.
+    const form = e.currentTarget;
+    const { rawStarts, rawEnds } = commitParticipationPeriodFormValues(form);
+    const startsAt = fromHourLocalInputValue(rawStarts);
+    const endsAt = fromHourLocalInputValue(rawEnds);
+    const periodError = validateParticipationPeriod(startsAt, endsAt);
+
     setError(null);
     setSubmitting(true);
 
     try {
-      // Capture before any await — React nulls synthetic event.currentTarget.
-      const form = e.currentTarget;
-      const { rawStarts, rawEnds } = readParticipationPeriodFormValues(form);
-      const startsAt = fromHourLocalInputValue(rawStarts);
-      const endsAt = fromHourLocalInputValue(rawEnds);
-      const periodError = validateParticipationPeriod(startsAt, endsAt);
-
       const profileName = await resolveDeviceProfileName();
       if (!isAdminName(profileName)) {
         setError("大会の作成は管理者のみ実行できます");

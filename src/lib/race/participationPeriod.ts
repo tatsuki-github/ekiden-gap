@@ -154,6 +154,20 @@ export function formatParticipationDateTime(iso: string): string {
   }).format(truncateToLocalHour(date));
 }
 
+/** Compact range for race cards / headers (Japan time). */
+export function formatParticipationPeriodRange(
+  period: ParticipationPeriod
+): string | null {
+  const start = period.participation_starts_at;
+  const end = period.participation_ends_at;
+  if (!start && !end) return null;
+  if (start && end) {
+    return `${formatParticipationDateTime(start)} 〜 ${formatParticipationDateTime(end)}`;
+  }
+  if (start) return `${formatParticipationDateTime(start)} から`;
+  return `${formatParticipationDateTime(end!)} まで`;
+}
+
 /** Banner when measurement is practice-only (outside participation period). */
 export function participationPracticeMessage(
   period: ParticipationPeriod,
@@ -206,5 +220,25 @@ export function readParticipationPeriodFormValues(form: HTMLFormElement): {
   return {
     rawStarts: starts instanceof HTMLInputElement ? starts.value : "",
     rawEnds: ends instanceof HTMLInputElement ? ends.value : "",
+  };
+}
+
+/**
+ * Commit native datetime pickers (blur) then read values.
+ * Call synchronously at the start of submit — before any setState/await —
+ * so React cannot clear currentTarget or remount inputs first.
+ */
+export function commitParticipationPeriodFormValues(
+  form: HTMLFormElement,
+  fallback?: { rawStarts?: string; rawEnds?: string }
+): { rawStarts: string; rawEnds: string } {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && form.contains(active)) {
+    active.blur();
+  }
+  const fromDom = readParticipationPeriodFormValues(form);
+  return {
+    rawStarts: fromDom.rawStarts || fallback?.rawStarts || "",
+    rawEnds: fromDom.rawEnds || fallback?.rawEnds || "",
   };
 }

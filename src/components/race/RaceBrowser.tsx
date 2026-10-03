@@ -4,21 +4,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   canMeasureDuringPeriod,
-  formatParticipationDateTime,
+  formatParticipationPeriodRange,
 } from "@/lib/race/participationPeriod";
 import { categoryBadgeClassName, categoryLabel } from "@/lib/race/category";
 import { supabase } from "@/lib/supabase/client";
 import type { Race } from "@/types/database";
-
-function periodSummary(race: Race): string | null {
-  const { participation_starts_at: start, participation_ends_at: end } = race;
-  if (!start && !end) return null;
-  if (start && end) {
-    return `${formatParticipationDateTime(start)} 〜 ${formatParticipationDateTime(end)}`;
-  }
-  if (start) return `${formatParticipationDateTime(start)} から`;
-  return `${formatParticipationDateTime(end!)} まで`;
-}
 
 const SEARCH_MIN_RACES = 5;
 
@@ -149,7 +139,7 @@ export function RaceBrowser({ isAdmin = false }: RaceBrowserProps) {
       ) : (
         <ul className="space-y-3">
           {races.map((race) => {
-            const summary = periodSummary(race);
+            const summary = formatParticipationPeriodRange(race);
             const measuringOpen = canMeasureDuringPeriod(race);
             return (
               <li

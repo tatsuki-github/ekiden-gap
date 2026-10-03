@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   canMeasureDuringPeriod,
+  formatParticipationPeriodRange,
   fromHourLocalInputValue,
   getParticipationPeriodStatus,
   participationPracticeMessage,
@@ -115,6 +116,21 @@ describe("participationPeriod", () => {
         "2026-10-03T08:00:00.000Z",
         "2026-10-03T09:00:00.000Z"
       )
+    ).toBeNull();
+  });
+
+  it("formats a participation period range in Japan time", () => {
+    expect(
+      formatParticipationPeriodRange({
+        participation_starts_at: "2026-10-14T00:00:00.000Z",
+        participation_ends_at: "2026-10-14T02:00:00.000Z",
+      })
+    ).toContain("9:00");
+    expect(
+      formatParticipationPeriodRange({
+        participation_starts_at: null,
+        participation_ends_at: null,
+      })
     ).toBeNull();
   });
 
