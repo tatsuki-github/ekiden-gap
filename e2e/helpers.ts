@@ -4,13 +4,13 @@ import { resolve } from "node:path";
 loadEnv({ path: resolve(process.cwd(), ".env.local"), quiet: true });
 loadEnv({ path: resolve(process.cwd(), ".env"), quiet: true });
 
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
 import { expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
 export const ADMIN_NAME = "土山竜輝";
 
-export function createServiceClient(): SupabaseClient {
+export function createServiceClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) {
@@ -19,6 +19,7 @@ export function createServiceClient(): SupabaseClient {
     );
   }
   return createClient(url, key, {
+    db: { schema: "ekiden" },
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }

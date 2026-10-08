@@ -29,10 +29,14 @@ jobs:
       - name: Write build env
         env:
           # Client-exposed publishable values (also available via Supabase dashboard).
-          NEXT_PUBLIC_SUPABASE_URL: https://gqvqchewhwakrsunfcma.supabase.co
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdxdnFjaGV3aHdha3JzdW5mY21hIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA4OTc2NTYsImV4cCI6MjEwNjQ3MzY1Nn0.QMpqJb1n62Dx3WoreYO2FDHrQq9FHTWN-5mZuviNQlk
+          NEXT_PUBLIC_SUPABASE_URL: https://fjiphdqfbpixumcxgufv.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
         run: |
           umask 077
+          if [ -z "$NEXT_PUBLIC_SUPABASE_ANON_KEY" ]; then
+            echo "::error::Repository secret NEXT_PUBLIC_SUPABASE_ANON_KEY is missing."
+            exit 1
+          fi
           printf 'NEXT_PUBLIC_SUPABASE_URL=%s\nNEXT_PUBLIC_SUPABASE_ANON_KEY=%s\n' \
             "$NEXT_PUBLIC_SUPABASE_URL" \
             "$NEXT_PUBLIC_SUPABASE_ANON_KEY" > .env.local

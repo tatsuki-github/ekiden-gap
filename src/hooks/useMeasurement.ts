@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { closeObserverMeasuringSessions } from "@/lib/measurement/closeOwnSessions";
 import { MEASURING_HEARTBEAT_MS } from "@/lib/measurement/presence";
-import { supabase } from "@/lib/supabase/client";
+import { supabase, SUPABASE_SCHEMA } from "@/lib/supabase/client";
 import type {
   LocalMeasurementRecord,
   MeasurementRecord,
@@ -198,8 +198,8 @@ export function useMeasurement({
 
     const headers: Record<string, string> = {
       apikey: supabaseAnonKey,
-      Authorization: `Bearer ${supabaseAnonKey}`,
       "Content-Type": "application/json",
+      "Content-Profile": SUPABASE_SCHEMA,
       Prefer: "return=minimal",
     };
 

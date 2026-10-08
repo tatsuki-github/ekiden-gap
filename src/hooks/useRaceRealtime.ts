@@ -5,7 +5,7 @@ import {
   isActivelyMeasuring,
   MEASURING_STALE_POLL_MS,
 } from "@/lib/measurement/presence";
-import { supabase } from "@/lib/supabase/client";
+import { supabase, SUPABASE_SCHEMA } from "@/lib/supabase/client";
 import type {
   MeasurementRecord,
   MeasurementSession,
@@ -197,7 +197,7 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
         "postgres_changes",
         {
           event: "*",
-          schema: "public",
+          schema: SUPABASE_SCHEMA,
           table: "measurement_sessions",
           filter: `race_id=eq.${raceId}`,
         },
@@ -209,7 +209,7 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
         "postgres_changes",
         {
           event: "*",
-          schema: "public",
+          schema: SUPABASE_SCHEMA,
           table: "measurement_records",
         },
         () => {
@@ -220,7 +220,7 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
         "postgres_changes",
         {
           event: "*",
-          schema: "public",
+          schema: SUPABASE_SCHEMA,
           table: "observers",
           filter: `race_id=eq.${raceId}`,
         },
