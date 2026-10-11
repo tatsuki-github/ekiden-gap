@@ -2,8 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { closeObserverMeasuringSessions } from "@/lib/measurement/closeOwnSessions";
+import { getOrCreateDeviceId } from "@/lib/device/id";
+import { ParticipationBlockedError } from "@/lib/device/block";
+import {
+  saveMeasurementDraft,
+  removeMeasurementDraft,
+  setMeasurementActive,
+  recoverPendingMeasurements,
+  withMeasurementLock,
+  OUTBOX_DISCARD_EVENT,
+} from "@/lib/measurement/outbox";
 import { MEASURING_HEARTBEAT_MS } from "@/lib/measurement/presence";
-import { supabase, SUPABASE_SCHEMA } from "@/lib/supabase/client";
+import { supabase } from "@/lib/supabase/client";
 import type {
   LocalMeasurementRecord,
   MeasurementRecord,
@@ -37,6 +47,7 @@ type UseMeasurementOptions = {
   locationMemo: string;
   /** When false, keep measurement local-only (no DB writes). */
   persistToDatabase?: boolean;
+  ensureAllowed?: () => Promise<void>;
 };
 
 export function useMeasurement({
@@ -44,6 +55,7 @@ export function useMeasurement({
   observerId,
   locationMemo,
   persistToDatabase = true,
+  ensureAllowed,
 }: UseMeasurementOptions): UseMeasurement {
   const [session, setSession] = useState<MeasurementSession | null>(null);
   const [records, setRecords] = useState<LocalMeasurementRecord[]>([]);
@@ -52,25 +64,51 @@ export function useMeasurement({
   const [isUndoing, setIsUndoing] = useState(false);
   const [completionError, setCompletionError] = useState<string | null>(null);
   const completingRef = useRef(false);
-  const completingPromiseRef = useRef<ReturnType<UseMeasurement["complete"]> | null>(
-    null
-  );
+  const completingPromiseRef = useRef<ReturnType<
+    UseMeasurement["complete"]
+  > | null>(null);
   const pendingWritesRef = useRef(new Map<string, Promise<void>>());
   const undoPromiseRef = useRef<Promise<void> | null>(null);
   const tappedTeamIdsRef = useRef<Set<string>>(new Set());
+  const sessionSyncedRef = useRef(false);
+  const deletedIdsRef = useRef(new Set<string>());
+  const permissionRef = useRef(ensureAllowed);
   const sessionRef = useRef<MeasurementSession | null>(null);
   const recordsRef = useRef<LocalMeasurementRecord[]>([]);
   const memoRef = useRef(locationMemo);
   const persistRef = useRef(persistToDatabase);
   const ensureSessionPromiseRef = useRef<Promise<MeasurementSession> | null>(
-    null
+    null,
   );
 
   // Intentionally do NOT sync sessionRef from render. ensureSession writes the
   // ref before setSession commits; a concurrent setRecords render would otherwise
   // clobber the new session back to null and create duplicates.
-  memoRef.current = locationMemo;
-  persistRef.current = persistToDatabase;
+  useEffect(() => {
+    memoRef.current = locationMemo;
+    persistRef.current = persistToDatabase;
+    permissionRef.current = ensureAllowed;
+  }, [locationMemo, persistToDatabase, ensureAllowed]);
+
+  const storeDraft = useCallback((finish = false) => {
+    const current = sessionRef.current;
+    if (!current || !persistRef.current) return;
+    const saved = saveMeasurementDraft({
+      deviceId: getOrCreateDeviceId(),
+      session: current,
+      records: recordsRef.current.map(({ syncStatus: _status, ...record }) => ({
+        ...record,
+        session_id: current.id,
+      })),
+      deletedIds: [...deletedIdsRef.current],
+      finish,
+      sessionSaved: sessionSyncedRef.current,
+    });
+    if (!saved)
+      setCompletionError(
+        "端末への記録保存に失敗しました。未送信の記録がある間は、このページを閉じないでください。",
+      );
+  }, []);
 
   // Refs are the authoritative snapshot between async writes and React commits.
   const updateRecords = useCallback(
@@ -80,13 +118,17 @@ export function useMeasurement({
       const next = update(recordsRef.current);
       recordsRef.current = next;
       setRecords(next);
+      storeDraft();
     },
-    [],
+    [storeDraft],
   );
 
   const clearLocalMeasurement = useCallback(() => {
     ensureSessionPromiseRef.current = null;
+    if (sessionRef.current) setMeasurementActive(sessionRef.current.id, false);
     sessionRef.current = null;
+    sessionSyncedRef.current = false;
+    deletedIdsRef.current = new Set();
     recordsRef.current = [];
     tappedTeamIdsRef.current = new Set();
     setSession(null);
@@ -94,184 +136,137 @@ export function useMeasurement({
     setReferenceTeamId(null);
   }, []);
 
-  const ensureSession = useCallback(async (): Promise<MeasurementSession> => {
+  const createLocalSession = useCallback((): MeasurementSession => {
     if (sessionRef.current) return sessionRef.current;
-    if (ensureSessionPromiseRef.current) return ensureSessionPromiseRef.current;
-
-    const createPromise = (async (): Promise<MeasurementSession> => {
-      // Another tap may have finished while we were queued.
-      if (sessionRef.current) return sessionRef.current;
-
-      const trimmedMemo = memoRef.current.trim();
-      const now = new Date().toISOString();
-
-      if (!persistRef.current) {
-        const created: MeasurementSession = {
-          id: crypto.randomUUID(),
-          race_id: raceId,
-          observer_id: observerId,
-          latitude: null,
-          longitude: null,
-          location_memo: trimmedMemo.length > 0 ? trimmedMemo : null,
-          comment: null,
-          status: "measuring",
-          last_seen_at: now,
-          created_at: now,
-          completed_at: null,
-        };
-        sessionRef.current = created;
-        setSession(created);
-        return created;
-      }
-
-      const { data, error } = await supabase
-        .from("measurement_sessions")
-        .insert({
-          race_id: raceId,
-          observer_id: observerId,
-          location_memo: trimmedMemo.length > 0 ? trimmedMemo : null,
-          comment: null,
-          status: "measuring",
-          last_seen_at: now,
-        })
-        .select("*")
-        .single();
-
-      if (error || !data) {
-        throw error ?? new Error("Failed to create session");
-      }
-
-      const created = data as MeasurementSession;
-      sessionRef.current = created;
-      setSession(created);
-      return created;
-    })();
-
-    ensureSessionPromiseRef.current = createPromise;
-    try {
-      return await createPromise;
-    } finally {
-      if (ensureSessionPromiseRef.current === createPromise) {
-        ensureSessionPromiseRef.current = null;
-      }
-    }
+    const now = new Date().toISOString();
+    const created: MeasurementSession = {
+      id: crypto.randomUUID(),
+      race_id: raceId,
+      observer_id: observerId,
+      latitude: null,
+      longitude: null,
+      location_memo: memoRef.current.trim() || null,
+      comment: null,
+      status: "measuring",
+      created_at: now,
+      last_seen_at: now,
+      completed_at: null,
+    };
+    sessionRef.current = created;
+    sessionSyncedRef.current = false;
+    if (persistRef.current) setMeasurementActive(created.id, true);
+    setSession(created);
+    return created;
   }, [raceId, observerId]);
 
-  const syncLocationMemo = useCallback(async (value: string) => {
-    memoRef.current = value;
-    const current = sessionRef.current;
-    if (!current) return;
-    if (current.status !== "measuring") return;
+  const ensureSession = useCallback(
+    async (persist = persistRef.current): Promise<MeasurementSession> => {
+      const current = sessionRef.current ?? createLocalSession();
+      if (!persist || sessionSyncedRef.current) return current;
+      if (ensureSessionPromiseRef.current)
+        return ensureSessionPromiseRef.current;
+      const promise = (async () => {
+        const { error } = await supabase
+          .from("measurement_sessions")
+          .upsert(current, { onConflict: "id", ignoreDuplicates: true });
+        if (error) throw error;
+        if (sessionRef.current?.id === current.id)
+          sessionSyncedRef.current = true;
+        return current;
+      })();
+      ensureSessionPromiseRef.current = promise;
+      try {
+        return await promise;
+      } finally {
+        if (ensureSessionPromiseRef.current === promise)
+          ensureSessionPromiseRef.current = null;
+      }
+    },
+    [createLocalSession],
+  );
 
-    const trimmed = value.trim();
-    const memoValue = trimmed.length > 0 ? trimmed : null;
+  const syncLocationMemo = useCallback(
+    async (value: string) => {
+      memoRef.current = value;
+      const current = sessionRef.current;
+      if (!current) return;
+      if (current.status !== "measuring") return;
 
-    if (persistRef.current) {
-      const { error } = await supabase
-        .from("measurement_sessions")
-        .update({ location_memo: memoValue })
-        .eq("id", current.id)
-        .eq("status", "measuring");
-      if (error) return;
-    }
+      const trimmed = value.trim();
+      const memoValue = trimmed.length > 0 ? trimmed : null;
 
-    const next = { ...current, location_memo: memoValue };
-    sessionRef.current = next;
-    setSession(next);
-  }, []);
+      if (persistRef.current) {
+        const { error } = await supabase
+          .from("measurement_sessions")
+          .update({ location_memo: memoValue })
+          .eq("id", current.id)
+          .eq("status", "measuring");
+        if (error) return;
+      }
 
-  const touchPresence = useCallback(async (sessionId: string) => {
-    const now = new Date().toISOString();
-    if (persistRef.current) {
-      const { error } = await supabase
-        .from("measurement_sessions")
-        .update({ last_seen_at: now })
-        .eq("id", sessionId)
-        .eq("status", "measuring");
-      if (error) return;
-    }
-    setSession((prev) =>
-      prev && prev.id === sessionId ? { ...prev, last_seen_at: now } : prev
-    );
-    if (sessionRef.current?.id === sessionId) {
-      sessionRef.current = { ...sessionRef.current, last_seen_at: now };
-    }
-  }, []);
+      const next = { ...current, location_memo: memoValue };
+      sessionRef.current = next;
+      setSession(next);
+      storeDraft();
+    },
+    [storeDraft],
+  );
+
+  const touchPresence = useCallback(
+    async (sessionId: string) => {
+      const now = new Date().toISOString();
+      if (persistRef.current) {
+        const { error } = await supabase
+          .from("measurement_sessions")
+          .update({ last_seen_at: now })
+          .eq("id", sessionId)
+          .eq("status", "measuring");
+        if (error) return;
+      }
+      setSession((prev) =>
+        prev && prev.id === sessionId ? { ...prev, last_seen_at: now } : prev,
+      );
+      if (sessionRef.current?.id === sessionId) {
+        sessionRef.current = { ...sessionRef.current, last_seen_at: now };
+        storeDraft();
+      }
+    },
+    [storeDraft],
+  );
 
   const leaveMeasuringSession = useCallback(() => {
     const current = sessionRef.current;
     if (!current) return;
-
-    if (current.status === "completed") {
-      clearLocalMeasurement();
-      return;
+    if (persistRef.current) {
+      // Synchronous durable journal first; recovery can run even on the home page.
+      setMeasurementActive(current.id, false);
+      storeDraft(true);
     }
-
-    if (current.status !== "measuring") return;
-
-    if (!persistRef.current) {
-      clearLocalMeasurement();
-      return;
-    }
-
-    const hasRecords = recordsRef.current.length > 0;
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    if (!supabaseUrl || !supabaseAnonKey) return;
-
-    const headers: Record<string, string> = {
-      apikey: supabaseAnonKey,
-      "Content-Type": "application/json",
-      "Content-Profile": SUPABASE_SCHEMA,
-      Prefer: "return=minimal",
-    };
-
-    if (!hasRecords) {
-      void fetch(
-        `${supabaseUrl}/rest/v1/measurement_sessions?id=eq.${current.id}&status=eq.measuring`,
-        { method: "DELETE", headers, keepalive: true }
-      );
-      sessionRef.current = null;
-      setSession(null);
-      return;
-    }
-
-    // Best-effort flush of unsynced taps before completing the session.
-    for (const record of recordsRef.current) {
-      if (record.syncStatus === "synced") continue;
-      void fetch(`${supabaseUrl}/rest/v1/measurement_records`, {
-        method: "POST",
-        headers: {
-          ...headers,
-          Prefer: "return=minimal,resolution=merge-duplicates",
-        },
-        body: JSON.stringify({
-          id: record.id,
-          session_id: current.id,
-          team_id: record.team_id,
-          measured_at_ms: record.measured_at_ms,
-        }),
-        keepalive: true,
-      });
-    }
-
-    const completedAt = new Date().toISOString();
-    void fetch(
-      `${supabaseUrl}/rest/v1/measurement_sessions?id=eq.${current.id}&status=eq.measuring`,
-      {
-        method: "PATCH",
-        headers,
-        body: JSON.stringify({
-          status: "completed",
-          completed_at: completedAt,
-          last_seen_at: completedAt,
-        }),
-        keepalive: true,
-      }
-    );
-    // Complete in the background and clear local state so returning to the
-    // page shows a fresh measurement screen.
     clearLocalMeasurement();
+    void recoverPendingMeasurements();
+  }, [clearLocalMeasurement, storeDraft]);
+
+  useEffect(() => () => leaveMeasuringSession(), [leaveMeasuringSession]);
+
+  useEffect(() => {
+    const discarded = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === sessionRef.current?.id)
+        clearLocalMeasurement();
+    };
+    const removedInAnotherTab = (event: StorageEvent) => {
+      if (
+        sessionRef.current &&
+        event.key === `ekiden-measurement-outbox:${sessionRef.current.id}` &&
+        event.newValue === null
+      )
+        clearLocalMeasurement();
+    };
+    window.addEventListener(OUTBOX_DISCARD_EVENT, discarded);
+    window.addEventListener("storage", removedInAnotherTab);
+    return () => {
+      window.removeEventListener(OUTBOX_DISCARD_EVENT, discarded);
+      window.removeEventListener("storage", removedInAnotherTab);
+    };
   }, [clearLocalMeasurement]);
 
   const measuringSessionId = session?.id ?? null;
@@ -315,14 +310,18 @@ export function useMeasurement({
       const pending = pendingWritesRef.current.get(record.id);
       if (pending) return pending;
 
-      const write = (async () => {
+      const persist = persistRef.current;
+      const write = withMeasurementLock(record.session_id, async () => {
         try {
+          if (persist && !navigator.onLine) throw new Error("Offline");
+          if (navigator.onLine) await permissionRef.current?.();
+          if (!recordsRef.current.some((r) => r.id === record.id)) return;
           updateRecords((prev) =>
             prev.map((r) =>
               r.id === record.id ? { ...r, syncStatus: "pending" } : r,
             ),
           );
-          const currentSession = await ensureSession();
+          const currentSession = await ensureSession(persist);
           // A tap cleared before session creation must never be persisted later.
           if (!recordsRef.current.some((r) => r.id === record.id)) return;
           const withSession = { ...record, session_id: currentSession.id };
@@ -334,7 +333,7 @@ export function useMeasurement({
             ),
           );
 
-          if (persistRef.current) {
+          if (persist) {
             // A failed response may still have committed. Retrying the same ID
             // must be safe and must preserve the original tap timestamp.
             const { data, error } = await supabase
@@ -368,14 +367,23 @@ export function useMeasurement({
             );
           }
           void touchPresence(currentSession.id);
-        } catch {
+        } catch (error) {
+          if (error instanceof ParticipationBlockedError) {
+            updateRecords((prev) => prev.filter((r) => r.id !== record.id));
+            tappedTeamIdsRef.current.delete(record.team_id);
+            if (!recordsRef.current.length && sessionRef.current) {
+              removeMeasurementDraft(sessionRef.current.id);
+              clearLocalMeasurement();
+            }
+            return;
+          }
           updateRecords((prev) =>
             prev.map((r) =>
               r.id === record.id ? { ...r, syncStatus: "error" } : r,
             ),
           );
         }
-      })();
+      });
       pendingWritesRef.current.set(record.id, write);
       void write.finally(() => {
         if (pendingWritesRef.current.get(record.id) === write) {
@@ -384,7 +392,7 @@ export function useMeasurement({
       });
       return write;
     },
-    [ensureSession, touchPresence, updateRecords],
+    [ensureSession, touchPresence, updateRecords, clearLocalMeasurement],
   );
 
   const tapTeam = useCallback(
@@ -394,10 +402,11 @@ export function useMeasurement({
       if (recordsRef.current.some((r) => r.team_id === teamId)) return;
 
       const measuredAt = Date.now();
+      const current = createLocalSession();
       tappedTeamIdsRef.current.add(teamId);
       const optimisticRecord: LocalMeasurementRecord = {
         id: crypto.randomUUID(),
-        session_id: sessionRef.current?.id ?? "",
+        session_id: current.id,
         team_id: teamId,
         measured_at_ms: measuredAt,
         created_at: new Date().toISOString(),
@@ -407,7 +416,7 @@ export function useMeasurement({
       setReferenceTeamId((prev) => prev ?? teamId);
       await syncRecord(optimisticRecord);
     },
-    [syncRecord, updateRecords],
+    [syncRecord, updateRecords, createLocalSession],
   );
 
   const undo = useCallback(async () => {
@@ -417,16 +426,21 @@ export function useMeasurement({
 
     setCompletionError(null);
     setIsUndoing(true);
+    const persist = persistRef.current;
+    deletedIdsRef.current.add(last.id);
+    storeDraft();
     const operation = (async () => {
       // Keep the tap visible until its write and delete both finish. Deleting
       // before an in-flight INSERT finishes lets the canceled tap reappear.
       await pendingWritesRef.current.get(last.id);
-      if (persistRef.current) {
-        const { error } = await supabase
-          .from("measurement_records")
-          .delete()
-          .eq("id", last.id);
-        if (error) throw error;
+      if (persist) {
+        await withMeasurementLock(last.session_id, async () => {
+          const { error } = await supabase
+            .from("measurement_records")
+            .delete()
+            .eq("id", last.id);
+          if (error) throw error;
+        });
       }
       updateRecords((prev) => prev.filter((r) => r.id !== last.id));
       tappedTeamIdsRef.current.delete(last.team_id);
@@ -444,6 +458,8 @@ export function useMeasurement({
     try {
       await operation;
     } catch {
+      deletedIdsRef.current.delete(last.id);
+      storeDraft();
       setCompletionError(
         "取り消しの保存に失敗しました。通信を確認して、もう一度取り消してください。",
       );
@@ -451,7 +467,7 @@ export function useMeasurement({
       if (undoPromiseRef.current === operation) undoPromiseRef.current = null;
       setIsUndoing(false);
     }
-  }, [touchPresence, updateRecords]);
+  }, [touchPresence, updateRecords, storeDraft]);
 
   const setReferenceTeam = useCallback((teamId: string) => {
     setReferenceTeamId(teamId);
@@ -471,7 +487,9 @@ export function useMeasurement({
             .filter((record) => record.syncStatus !== "synced")
             .map(syncRecord),
         );
-        if (recordsRef.current.some((record) => record.syncStatus !== "synced")) {
+        if (
+          recordsRef.current.some((record) => record.syncStatus !== "synced")
+        ) {
           throw new Error("Unsynced measurement records");
         }
 
@@ -528,6 +546,7 @@ export function useMeasurement({
           last_seen_at: completedAt,
         };
 
+        if (shouldPersist) removeMeasurementDraft(current.id);
         clearLocalMeasurement();
         return { session: completed, records, persisted: shouldPersist };
       } catch (error) {
@@ -574,7 +593,8 @@ export function useMeasurement({
       if (
         sessionRef.current?.status === "measuring" ||
         recordsRef.current.length > 0
-      ) return;
+      )
+        return;
       clearLocalMeasurement();
     };
 

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Noto_Sans_JP } from "next/font/google";
 import "./globals.css";
+import { MeasurementRecovery } from "@/components/MeasurementRecovery";
 
 const notoSansJp = Noto_Sans_JP({
   subsets: ["latin"],
@@ -32,6 +33,7 @@ export default function RootLayout({
       style={{ colorScheme: "light" }}
     >
       <body className="flex min-h-full flex-col bg-white font-sans text-zinc-900">
+        <MeasurementRecovery />
         {children}
       </body>
     </html>

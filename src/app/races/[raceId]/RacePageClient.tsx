@@ -2,10 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { HomeLink } from "@/components/HomeLink";
-import {
-  HelpButton,
-  HelpGuideDialog,
-} from "@/components/help/HelpGuideDialog";
+import { HelpButton, HelpGuideDialog } from "@/components/help/HelpGuideDialog";
 import { MeasurementHistory } from "@/components/history/MeasurementHistory";
 import { MeasurementPanel } from "@/components/measurement/MeasurementPanel";
 import { ObserverNameEditor } from "@/components/observer/ObserverNameEditor";
@@ -17,6 +14,7 @@ import {
   findObserverForDevice,
 } from "@/lib/device/bindObserver";
 import {
+  ParticipationBlockedError,
   isCurrentDeviceBlocked,
   isObserverBlocked,
 } from "@/lib/device/block";
@@ -50,7 +48,7 @@ type RaceTab = "measure" | "display";
 
 async function latestLocationMemo(
   raceId: string,
-  observerId: string
+  observerId: string,
 ): Promise<string> {
   const { data } = await supabase
     .from("measurement_sessions")
@@ -83,6 +81,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [observerId, setObserverId] = useState<string | null>(null);
   const [observerName, setObserverName] = useState<string | null>(null);
@@ -110,7 +109,6 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
 
   useEffect(() => {
     let timeoutId: number | undefined;
-    let intervalId: number | undefined;
 
     const tick = () => setNowMs(Date.now());
 
@@ -121,20 +119,23 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           participation_starts_at: periodStartsAt,
           participation_ends_at: periodEndsAt,
         },
-        new Date()
+        new Date(),
       );
       if (ms == null) return;
       // Wake a little after the boundary so status flips reliably.
-      timeoutId = window.setTimeout(() => {
-        tick();
-        armBoundaryWakeup();
-      }, Math.max(250, ms + 50));
+      timeoutId = window.setTimeout(
+        () => {
+          tick();
+          armBoundaryWakeup();
+        },
+        Math.max(250, ms + 50),
+      );
     };
 
     tick();
     armBoundaryWakeup();
     // Backup poll for clock drift / missed timers while the tab is open.
-    intervalId = window.setInterval(tick, 30_000);
+    const intervalId = window.setInterval(tick, 30_000);
 
     return () => {
       if (timeoutId != null) window.clearTimeout(timeoutId);
@@ -143,32 +144,86 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   }, [periodStartsAt, periodEndsAt]);
 
   useEffect(() => {
+    let cancelled = false;
+    let revision = 0;
     const refreshRacePeriod = async () => {
-      const { data } = await supabase
-        .from("races")
-        .select(
-          "participation_starts_at, participation_ends_at, name, category"
-        )
-        .eq("id", raceId)
-        .maybeSingle();
+      const request = ++revision;
+      const [raceResult, teamResult, presetResult] = await Promise.all([
+        supabase
+          .from("races")
+          .select(
+            "participation_starts_at, participation_ends_at, name, category",
+          )
+          .eq("id", raceId)
+          .maybeSingle(),
+        supabase
+          .from("teams")
+          .select("*")
+          .eq("race_id", raceId)
+          .order("display_order", { ascending: true }),
+        supabase
+          .from("race_presets")
+          .select("*")
+          .eq("race_id", raceId)
+          .order("display_order", { ascending: true }),
+      ]);
+      if (cancelled || request !== revision) return;
+      if (raceResult.error || teamResult.error || presetResult.error) {
+        setSettingsError(
+          "大会設定の取得に失敗しました。現在の設定を表示しています。",
+        );
+        return;
+      }
+      const data = raceResult.data;
       if (!data) return;
-      setRace((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          name: data.name as string,
-          category: data.category as Race["category"],
-          participation_starts_at:
-            (data.participation_starts_at as string | null) ?? null,
-          participation_ends_at:
-            (data.participation_ends_at as string | null) ?? null,
-        };
-      });
+      setSettingsError(null);
+      setRace((prev) => (prev ? ({ ...prev, ...data } as Race) : prev));
+      setTeams((teamResult.data ?? []) as Team[]);
+      const { locations, comments } = splitPresets(
+        (presetResult.data ?? []) as RacePreset[],
+      );
+      setLocationPresets(locations);
+      setCommentPresets(comments);
       setNowMs(Date.now());
     };
 
     // Soft-nav / focus: refresh period once race row is already loaded.
     void refreshRacePeriod();
+    const settingsChannel = supabase
+      .channel(`race-settings-${raceId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "ekiden",
+          table: "races",
+          filter: `id=eq.${raceId}`,
+        },
+        () => void refreshRacePeriod(),
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "ekiden",
+          table: "teams",
+          filter: `race_id=eq.${raceId}`,
+        },
+        () => void refreshRacePeriod(),
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "ekiden",
+          table: "race_presets",
+          filter: `race_id=eq.${raceId}`,
+        },
+        () => void refreshRacePeriod(),
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") void refreshRacePeriod();
+      });
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
@@ -186,6 +241,8 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     window.addEventListener("pageshow", onPageShow);
     window.addEventListener("focus", onFocus);
     return () => {
+      cancelled = true;
+      void supabase.removeChannel(settingsChannel);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("focus", onFocus);
@@ -196,17 +253,14 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     async (targetObserverId?: string) => {
       if (await isCurrentDeviceBlocked()) {
         setAccessBlocked(true);
-        throw new Error("Device blocked");
+        throw new ParticipationBlockedError("Device blocked");
       }
-      if (
-        targetObserverId &&
-        (await isObserverBlocked(targetObserverId))
-      ) {
+      if (targetObserverId && (await isObserverBlocked(targetObserverId))) {
         setAccessBlocked(true);
-        throw new Error("Observer blocked");
+        throw new ParticipationBlockedError("Observer blocked");
       }
     },
-    []
+    [],
   );
 
   const handleFocusHandled = useCallback(() => {
@@ -248,14 +302,14 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       setObservers((prev) => {
         if (prev.some((o) => o.id === created.id)) return prev;
         return [...prev, created].sort((a, b) =>
-          a.name.localeCompare(b.name, "ja")
+          a.name.localeCompare(b.name, "ja"),
         );
       });
 
       setLocationMemo("");
       applyJoinedObserver(created);
     },
-    [raceId, applyJoinedObserver, ensureParticipationAllowed]
+    [raceId, applyJoinedObserver, ensureParticipationAllowed],
   );
 
   const handleJoinExisting = useCallback(
@@ -280,7 +334,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       setLocationMemo(memo);
       applyJoinedObserver(confirmed);
     },
-    [raceId, applyJoinedObserver, ensureParticipationAllowed]
+    [raceId, applyJoinedObserver, ensureParticipationAllowed],
   );
 
   const handleRenameUser = useCallback(
@@ -292,9 +346,9 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           .map((o) =>
             observerIds.includes(o.id) || o.id === observerId
               ? { ...o, name }
-              : o
+              : o,
           )
-          .sort((a, b) => a.name.localeCompare(b.name, "ja"))
+          .sort((a, b) => a.name.localeCompare(b.name, "ja")),
       );
       for (const id of observerIds) {
         realtime.renameObserverLocally(id, name);
@@ -303,14 +357,61 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         realtime.renameObserverLocally(observerId, name);
       }
     },
-    [observerId, realtime]
+    [observerId, realtime],
   );
+
+  const ensureMeasurementAllowed = useCallback(
+    () => ensureParticipationAllowed(observerId ?? undefined),
+    [ensureParticipationAllowed, observerId],
+  );
+
+  useEffect(() => {
+    if (!observerId) return;
+    const check = () => {
+      if (!navigator.onLine) return;
+      void ensureMeasurementAllowed().catch(() => {
+        /* Retry on the next access or connectivity event. */
+      });
+    };
+    const deviceId = getOrCreateDeviceId();
+    const channel = supabase
+      .channel(`participant-access-${raceId}-${observerId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "ekiden",
+          table: "blocked_devices",
+          filter: `device_id=eq.${deviceId}`,
+        },
+        check,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "ekiden",
+          table: "blocked_observers",
+          filter: `observer_id=eq.${observerId}`,
+        },
+        check,
+      )
+      .subscribe();
+    window.addEventListener("focus", check);
+    window.addEventListener("online", check);
+    return () => {
+      void supabase.removeChannel(channel);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("online", check);
+    };
+  }, [raceId, observerId, ensureMeasurementAllowed]);
 
   const measurement = useMeasurement({
     raceId,
     observerId: observerId ?? "",
     locationMemo,
     persistToDatabase,
+    ensureAllowed: ensureMeasurementAllowed,
   });
 
   const handleLocationMemoChange = useCallback(
@@ -318,7 +419,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       setLocationMemo(value);
       void measurement.syncLocationMemo(value);
     },
-    [measurement.syncLocationMemo]
+    [measurement.syncLocationMemo],
   );
 
   const handleAddLocationPreset = useCallback(
@@ -341,11 +442,11 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
       if (error) throw error;
 
       setLocationPresets((prev) =>
-        prev.includes(trimmed) ? prev : [...prev, trimmed]
+        prev.includes(trimmed) ? prev : [...prev, trimmed],
       );
       handleLocationMemoChange(trimmed);
     },
-    [raceId, locationPresets, handleLocationMemoChange]
+    [raceId, locationPresets, handleLocationMemoChange],
   );
 
   useEffect(() => {
@@ -409,7 +510,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         const loadedObservers = (observersData ?? []) as Observer[];
         setObservers(loadedObservers);
         const { locations, comments } = splitPresets(
-          (presetsData ?? []) as RacePreset[]
+          (presetsData ?? []) as RacePreset[],
         );
         setLocationPresets(locations);
         setCommentPresets(comments);
@@ -451,7 +552,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             setObservers((prev) => {
               if (prev.some((o) => o.id === created.id)) return prev;
               return [...prev, created].sort((a, b) =>
-                a.name.localeCompare(b.name, "ja")
+                a.name.localeCompare(b.name, "ja"),
               );
             });
             setLocationMemo("");
@@ -460,7 +561,9 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         }
       } catch {
         if (!cancelled) {
-          setLoadError("大会の取得に失敗しました。通信を確認して再読み込みしてください。");
+          setLoadError(
+            "大会の取得に失敗しました。通信を確認して再読み込みしてください。",
+          );
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -473,15 +576,10 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     };
   }, [raceId, loadAttempt, applyJoinedObserver, ensureParticipationAllowed]);
 
-  // Keep local observer list in sync with realtime observer map
-  useEffect(() => {
-    const list = Object.values(realtime.observersById).sort((a, b) =>
-      a.name.localeCompare(b.name, "ja")
-    );
-    if (list.length > 0) {
-      setObservers(list);
-    }
-  }, [realtime.observersById]);
+  const realtimeObservers = Object.values(realtime.observersById);
+  const visibleObservers = realtimeObservers.length
+    ? realtimeObservers.sort((a, b) => a.name.localeCompare(b.name, "ja"))
+    : observers;
 
   if (loading) {
     return (
@@ -549,10 +647,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           onJoinNew={handleJoinNew}
           onJoinExisting={handleJoinExisting}
         />
-        <HelpGuideDialog
-          open={helpOpen}
-          onClose={() => setHelpOpen(false)}
-        />
+        <HelpGuideDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
       </div>
     );
   }
@@ -564,18 +659,18 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
 
   const previousSession =
     practiceSessions.find(
-      (s) => s.observer_id === observerId && s.status === "completed"
+      (s) => s.observer_id === observerId && s.status === "completed",
     ) ??
     realtime.sessions.find(
-      (s) => s.observer_id === observerId && s.status === "completed"
+      (s) => s.observer_id === observerId && s.status === "completed",
     ) ??
     practiceSessions.find((s) => s.status === "completed") ??
     realtime.sessions.find((s) => s.status === "completed") ??
     null;
   const previousRecords = previousSession
-    ? practiceRecordsBySession[previousSession.id] ??
+    ? (practiceRecordsBySession[previousSession.id] ??
       realtime.recordsBySession[previousSession.id] ??
-      null
+      null)
     : null;
 
   // Show own in-progress session in the bottom list (with 計測中), using local
@@ -593,7 +688,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   ].map((session) =>
     localMeasuring && session.id === localMeasuring.id
       ? localMeasuring
-      : session
+      : session,
   );
   const historyRecordsBySession = {
     ...realtime.recordsBySession,
@@ -601,7 +696,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     ...(localMeasuring
       ? {
           [localMeasuring.id]: measurement.records.map(
-            ({ syncStatus: _syncStatus, ...record }) => record
+            ({ syncStatus: _syncStatus, ...record }) => record,
           ),
         }
       : {}),
@@ -671,6 +766,11 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         </div>
       </div>
 
+      {settingsError && (
+        <p role="alert" className="mb-3 text-sm text-red-600">
+          {settingsError}
+        </p>
+      )}
       {activeTab === "measure" ? (
         <div className="space-y-4">
           {practiceMessage && (
@@ -763,8 +863,8 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
             if (practiceSessionIds.has(sessionId)) {
               setPracticeSessions((prev) =>
                 prev.map((session) =>
-                  session.id === sessionId ? { ...session, ...patch } : session
-                )
+                  session.id === sessionId ? { ...session, ...patch } : session,
+                ),
               );
             } else {
               realtime.updateSessionLocally(sessionId, patch);
@@ -783,7 +883,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           onSessionDeleted={(sessionId) => {
             if (practiceSessionIds.has(sessionId)) {
               setPracticeSessions((prev) =>
-                prev.filter((session) => session.id !== sessionId)
+                prev.filter((session) => session.id !== sessionId),
               );
               setPracticeRecordsBySession((prev) => {
                 const next = { ...prev };
@@ -799,17 +899,11 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
 
       {observerId && observerName && (
         <div className="mt-8">
-          <ObserverNameEditor
-            name={observerName}
-            onRename={handleRenameUser}
-          />
+          <ObserverNameEditor name={observerName} onRename={handleRenameUser} />
         </div>
       )}
 
-      <HelpGuideDialog
-        open={helpOpen}
-        onClose={() => setHelpOpen(false)}
-      />
+      <HelpGuideDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );
 }

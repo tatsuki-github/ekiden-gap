@@ -140,11 +140,11 @@ test("unsynced tap survives leaving via Home and returning", async ({
     .poll(() => state(audit.raceId).then((s) => s.records.length))
     .toBe(1);
   await page.route("**/rest/v1/measurement_records**", (r) =>
-    r.request().method() === "POST" ? r.abort("failed") : r.continue()
+    r.request().method() === "POST" ? r.abort("failed") : r.continue(),
   );
   await page.getByRole("button", { name: "再確認B", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "再送", exact: true })
+    page.getByRole("button", { name: "再送", exact: true }),
   ).toBeVisible();
   await page.unrouteAll();
   await page.getByRole("link", { name: /ホーム/ }).click();
@@ -198,26 +198,31 @@ test("history read failure must not claim there are no measurements", async ({
             code: "TEST_UNAVAILABLE",
           }),
         })
-      : r.continue()
+      : r.continue(),
   );
   const finalFailure = page.waitForResponse(
     (r) =>
       r.status() === 503 &&
       r.url().includes("measurement_records") &&
-      r.request().headers()["x-retry-count"] === "3"
+      r.request().headers()["x-retry-count"] === "3",
   );
   await page.reload();
   await finalFailure;
   await page.getByRole("tab", { name: "表示", exact: true }).click();
   expect((await state(audit.raceId)).records).toHaveLength(1);
   await expect(
-    page.getByText("まだ計測がありません", { exact: true })
+    page.getByText("まだ計測がありません", { exact: true }),
   ).toHaveCount(0, { timeout: 5000 });
   await expect(
-    page.getByRole("alert").filter({ hasText: "計測一覧の取得に失敗" })
+    page.getByRole("alert").filter({ hasText: "計測一覧の取得に失敗" }),
   ).toBeVisible();
   await page.unrouteAll();
-  await page.getByRole("button", { name: "再読み込み", exact: true }).click();
+  // Realtime can finish a successful refresh as the retry button is clicked.
+  // Accept that automatic recovery too, then assert the visible saved result.
+  await page
+    .getByRole("button", { name: "再読み込み", exact: true })
+    .click({ timeout: 1000 })
+    .catch(() => {});
   await expect(page.getByText("再確認A", { exact: true })).toBeVisible();
 });
 
@@ -237,7 +242,7 @@ test("viewer catches up after its realtime connection is restored", async ({
   });
   const viewer = await viewerContext.newPage();
   audit.devices.add(
-    await seedDeviceAsUser(viewer, `e2e-recheck-viewer-${Date.now()}`)
+    await seedDeviceAsUser(viewer, `e2e-recheck-viewer-${Date.now()}`),
   );
   let subscriptions = 0;
   viewer.on("websocket", (socket) =>
@@ -249,7 +254,7 @@ test("viewer catches up after its realtime connection is restored", async ({
         value.includes("postgres_changes")
       )
         subscriptions++;
-    })
+    }),
   );
   await viewer.addInitScript(() => {
     const tracked = window as unknown as { auditSockets: WebSocket[] };
@@ -271,8 +276,8 @@ test("viewer catches up after its realtime connection is restored", async ({
     await viewerContext.setOffline(true);
     await viewer.evaluate(() =>
       (window as unknown as { auditSockets: WebSocket[] }).auditSockets.forEach(
-        (socket) => socket.close()
-      )
+        (socket) => socket.close(),
+      ),
     );
     await open(page, audit.raceId);
     await page.getByRole("button", { name: "再確認A", exact: true }).click();
@@ -331,7 +336,7 @@ test("live period ending closes the saved measurement before practice", async ({
     .poll(() => state(audit.raceId).then((s) => s.records.length))
     .toBe(1);
   await expect(
-    page.getByRole("tab", { name: "計測（練習）", exact: true })
+    page.getByRole("tab", { name: "計測（練習）", exact: true }),
   ).toBeVisible();
   await expect
     .poll(() => state(audit.raceId).then((s) => s.sessions[0]?.status))
@@ -353,11 +358,11 @@ test("practice transitions into live without persisting practice taps", async ({
   await page.getByRole("button", { name: "再確認A", exact: true }).click();
   await expect(page.getByRole("button", { name: /✓ 再確認A/ })).toBeVisible();
   await expect(
-    page.getByRole("tab", { name: "計測", exact: true })
+    page.getByRole("tab", { name: "計測", exact: true }),
   ).toBeVisible();
   expect((await state(audit.raceId)).records).toHaveLength(0);
   await expect(
-    page.getByRole("button", { name: "再確認A", exact: true })
+    page.getByRole("button", { name: "再確認A", exact: true }),
   ).toBeEnabled();
   await page.getByRole("button", { name: "再確認A", exact: true }).click();
   await page.getByRole("button", { name: "計測終了", exact: true }).click();
@@ -384,28 +389,28 @@ test("temporary race read failure must not be reported as nonexistent", async ({
             code: "TEST_UNAVAILABLE",
           }),
         })
-      : r.continue()
+      : r.continue(),
   );
   const finalFailure = page.waitForResponse(
     (r) =>
       r.status() === 503 &&
       r.url().includes("/races?") &&
-      r.request().headers()["x-retry-count"] === "3"
+      r.request().headers()["x-retry-count"] === "3",
   );
   await page.goto(`/races/${audit.raceId}`);
   await finalFailure;
   await expect(page.locator("body")).toContainText(
-    /大会が見つかりません|失敗|エラー/
+    /大会が見つかりません|失敗|エラー/,
   );
   const visibleState = page.getByText("大会が見つかりません", { exact: true });
   await expect(visibleState).toHaveCount(0, { timeout: 5000 });
   await expect(
-    page.getByRole("alert").filter({ hasText: "大会の取得に失敗" })
+    page.getByRole("alert").filter({ hasText: "大会の取得に失敗" }),
   ).toBeVisible();
   await page.unrouteAll();
   await page.getByRole("button", { name: "再読み込み", exact: true }).click();
   await expect(
-    page.getByRole("tab", { name: "計測", exact: true })
+    page.getByRole("tab", { name: "計測", exact: true }),
   ).toBeVisible();
 });
 
@@ -461,7 +466,7 @@ test("failed record read must not delete a stale session containing saved record
             code: "TEST_UNAVAILABLE",
           }),
         })
-      : r.continue()
+      : r.continue(),
   );
   let deleteRequests = 0;
   page.on("request", (request) => {
@@ -474,7 +479,7 @@ test("failed record read must not delete a stale session containing saved record
   await page.goto(`/races/${audit.raceId}`);
   await page.getByRole("tab", { name: "表示", exact: true }).click();
   await expect(
-    page.getByRole("alert").filter({ hasText: "計測一覧の取得に失敗" })
+    page.getByRole("alert").filter({ hasText: "計測一覧の取得に失敗" }),
   ).toBeVisible();
   expect(deleteRequests).toBe(0);
   const after = await state(audit.raceId);
@@ -496,23 +501,23 @@ test("Home waits for saving and stays on the race when saving fails", async ({
     .poll(() => state(audit.raceId).then((s) => s.records.length))
     .toBe(1);
   await page.route("**/rest/v1/measurement_records**", (r) =>
-    r.request().method() === "POST" ? r.abort("failed") : r.continue()
+    r.request().method() === "POST" ? r.abort("failed") : r.continue(),
   );
   await page.getByRole("button", { name: "再確認B", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "再送", exact: true })
+    page.getByRole("button", { name: "再送", exact: true }),
   ).toBeVisible();
   await page.getByRole("tab", { name: "表示", exact: true }).click();
   await page.getByRole("link", { name: /ホーム/ }).click();
   await expect(
-    page.getByRole("alert").filter({ hasText: "計測の保存に失敗" })
+    page.getByRole("alert").filter({ hasText: "計測の保存に失敗" }),
   ).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/races/${audit.raceId}$`));
   await expect(page.getByRole("button", { name: /✓ 再確認B/ })).toBeVisible();
   await page.unrouteAll();
   await page.getByRole("link", { name: /ホーム/ }).click();
   await expect(
-    page.getByText("大会を選んで参加", { exact: true })
+    page.getByText("大会を選んで参加", { exact: true }),
   ).toBeVisible();
   const saved = await state(audit.raceId);
   expect(saved.records).toHaveLength(2);
@@ -543,20 +548,20 @@ test("history read failure preserves cached results until a successful retry", a
             code: "TEST_UNAVAILABLE",
           }),
         })
-      : r.continue()
+      : r.continue(),
   );
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(
-    page.getByRole("alert").filter({ hasText: "計測一覧の取得に失敗" })
+    page.getByRole("alert").filter({ hasText: "計測一覧の取得に失敗" }),
   ).toBeVisible();
   await expect(page.getByText("再確認A", { exact: true })).toBeVisible();
   await expect(
-    page.getByText("まだ計測がありません", { exact: true })
+    page.getByText("まだ計測がありません", { exact: true }),
   ).toHaveCount(0);
   await page.unrouteAll();
   await page.getByRole("button", { name: "再読み込み", exact: true }).click();
   await expect(
-    page.getByRole("alert").filter({ hasText: "計測一覧の取得に失敗" })
+    page.getByRole("alert").filter({ hasText: "計測一覧の取得に失敗" }),
   ).toHaveCount(0);
   await expect(page.getByText("再確認A", { exact: true })).toBeVisible();
 });

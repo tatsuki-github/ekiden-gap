@@ -22,16 +22,14 @@ const test = base.extend<{
       teams: ["監査A", "監査B", "監査C"],
     });
     const devices = new Set<string>([deviceId]);
-    await page
-      .context()
-      .addCookies([
-        {
-          name: "ekiden_device_id",
-          value: deviceId,
-          domain: new URL(baseURL).hostname,
-          path: "/",
-        },
-      ]);
+    await page.context().addCookies([
+      {
+        name: "ekiden_device_id",
+        value: deviceId,
+        domain: new URL(baseURL).hostname,
+        path: "/",
+      },
+    ]);
     const errors: string[] = [];
     const onPageError = (error: Error) => errors.push(error.message);
     page.on("pageerror", onPageError);
@@ -236,6 +234,7 @@ test("failed first tap can be retried after reconnect", async ({
   audit,
 }) => {
   await join(page, audit.raceId);
+  await page.waitForLoadState("networkidle");
   await page.context().setOffline(true);
   await page.getByRole("button", { name: "監査A", exact: true }).click();
   await expect(

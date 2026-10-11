@@ -26,10 +26,14 @@ export function LocationSelect({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pulsing, setPulsing] = useState(false);
+  const [lastPulseKey, setLastPulseKey] = useState(pulseKey);
+  if (lastPulseKey !== pulseKey) {
+    setLastPulseKey(pulseKey);
+    setPulsing(pulseKey > 0);
+  }
 
   useEffect(() => {
     if (pulseKey <= 0) return;
-    setPulsing(true);
     const timer = window.setTimeout(() => setPulsing(false), 700);
     return () => window.clearTimeout(timer);
   }, [pulseKey]);
@@ -37,9 +41,7 @@ export function LocationSelect({
   const trimmedValue = value.trim();
   const customSelected =
     trimmedValue.length > 0 && !options.includes(trimmedValue);
-  const chipOptions = customSelected
-    ? [...options, trimmedValue]
-    : options;
+  const chipOptions = customSelected ? [...options, trimmedValue] : options;
 
   const closeAdd = () => {
     setAdding(false);
@@ -114,7 +116,10 @@ export function LocationSelect({
 
       {adding && (
         <div className="space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">
-          <label className="block text-xs font-medium text-zinc-500" htmlFor="location-add-input">
+          <label
+            className="block text-xs font-medium text-zinc-500"
+            htmlFor="location-add-input"
+          >
             新しい地点
           </label>
           <input

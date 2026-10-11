@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   canMeasureDuringPeriod,
   formatParticipationPeriodRange,
@@ -21,12 +21,14 @@ export function RaceBrowser({ isAdmin = false }: RaceBrowserProps) {
   const [races, setRaces] = useState<Race[]>([]);
   const [totalRaceCount, setTotalRaceCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
+  const revisionRef = useRef(0);
   const [error, setError] = useState<string | null>(null);
 
   const showSearch =
     totalRaceCount !== null && totalRaceCount >= SEARCH_MIN_RACES;
 
   const loadRaces = useCallback(async (search: string) => {
+    const revision = ++revisionRef.current;
     setLoading(true);
     setError(null);
 
@@ -43,9 +45,9 @@ export function RaceBrowser({ isAdmin = false }: RaceBrowserProps) {
 
     const { data, error: fetchError } = await request;
 
+    if (revision !== revisionRef.current) return;
     if (fetchError) {
       setError("大会一覧の取得に失敗しました");
-      setRaces([]);
       setLoading(false);
       return;
     }
@@ -68,17 +70,13 @@ export function RaceBrowser({ isAdmin = false }: RaceBrowserProps) {
     void loadRaceCount();
   }, []);
 
-  useEffect(() => {
-    if (!showSearch && query) {
-      setQuery("");
-    }
-  }, [showSearch, query]);
+  if (!showSearch && query) setQuery("");
 
   useEffect(() => {
     // Initial / non-search loads should not wait on debounce — remounts (HMR)
     // can otherwise starve the first fetch and leave「読み込み中…」forever.
     if (!showSearch || !query.trim()) {
-      void loadRaces("");
+      queueMicrotask(() => void loadRaces(""));
       return;
     }
 
@@ -124,11 +122,22 @@ export function RaceBrowser({ isAdmin = false }: RaceBrowserProps) {
         </div>
       )}
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && (
+        <div role="alert" className="space-y-2 text-sm text-red-600">
+          <p>{error}</p>
+          <button
+            type="button"
+            className="underline"
+            onClick={() => void loadRaces(query)}
+          >
+            再読み込み
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <p className="text-sm text-zinc-500">読み込み中…</p>
-      ) : races.length === 0 ? (
+      ) : races.length === 0 && !error ? (
         <p className="text-sm text-zinc-500">
           {showSearch && query.trim()
             ? "該当する大会がありません"

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef } from "react";
+import { useModalFocus } from "@/hooks/useModalFocus";
 
 type HelpStep = {
   title: string;
@@ -80,6 +81,8 @@ type HelpGuideDialogProps = {
 export function HelpGuideDialog({ open, onClose }: HelpGuideDialogProps) {
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalFocus(open, dialogRef, closeRef);
 
   useEffect(() => {
     if (!open) return;
@@ -108,6 +111,8 @@ export function HelpGuideDialog({ open, onClose }: HelpGuideDialogProps) {
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -160,12 +165,8 @@ export function HelpGuideDialog({ open, onClose }: HelpGuideDialogProps) {
               そのほかの機能
             </p>
             <ul className="list-disc space-y-1.5 pl-5">
-              <li>
-                地点の「＋」から、計測地点を追加できます
-              </li>
-              <li>
-                通信に失敗した計測は「再送」でやり直せます
-              </li>
+              <li>地点の「＋」から、計測地点を追加できます</li>
+              <li>通信に失敗した計測は「再送」でやり直せます</li>
             </ul>
           </section>
         </div>
