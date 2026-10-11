@@ -469,7 +469,13 @@ export function useMeasurement({
       await operation;
     } catch {
       deletedIdsRef.current.delete(last.id);
-      storeDraft();
+      // The DELETE may have committed before its response was lost. A tap
+      // retained after this error must be saved again before completion.
+      updateRecords((prev) =>
+        prev.map((record) =>
+          record.id === last.id ? { ...record, syncStatus: "error" } : record,
+        ),
+      );
       setCompletionError(
         "取り消しの保存に失敗しました。通信を確認して、もう一度取り消してください。",
       );
