@@ -82,6 +82,8 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   const [commentPresets, setCommentPresets] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [observerId, setObserverId] = useState<string | null>(null);
   const [observerName, setObserverName] = useState<string | null>(null);
   const [locationMemo, setLocationMemo] = useState("");
@@ -347,6 +349,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   );
 
   useEffect(() => {
+    let cancelled = false;
     async function load() {
       try {
         // Ensure a device id cookie exists before any join/auto-resume.
@@ -363,15 +366,17 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           .eq("id", raceId)
           .maybeSingle();
 
-        if (error || !raceData) {
+        if (cancelled) return;
+        if (error) throw error;
+        if (!raceData) {
           setNotFound(true);
           return;
         }
 
         const [
-          { data: teamsData },
-          { data: observersData },
-          { data: presetsData },
+          { data: teamsData, error: teamsError },
+          { data: observersData, error: observersError },
+          { data: presetsData, error: presetsError },
           knownObserver,
           profileName,
         ] = await Promise.all([
@@ -394,6 +399,10 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           resolveDeviceProfileName(),
         ]);
 
+        if (cancelled) return;
+        if (teamsError) throw teamsError;
+        if (observersError) throw observersError;
+        if (presetsError) throw presetsError;
         const loadedRace = raceData as Race;
         setRace(loadedRace);
         setTeams((teamsData ?? []) as Team[]);
@@ -450,14 +459,19 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           }
         }
       } catch {
-        // Blocked auto-join and other load failures must still leave loading.
+        if (!cancelled) {
+          setLoadError("大会の取得に失敗しました。通信を確認して再読み込みしてください。");
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
 
     void load();
-  }, [raceId, applyJoinedObserver, ensureParticipationAllowed]);
+    return () => {
+      cancelled = true;
+    };
+  }, [raceId, loadAttempt, applyJoinedObserver, ensureParticipationAllowed]);
 
   // Keep local observer list in sync with realtime observer map
   useEffect(() => {
@@ -486,6 +500,29 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
             この端末では大会への参加・計測ができません。管理者にお問い合わせください。
           </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="mx-auto flex min-h-[50vh] w-full max-w-md flex-col justify-center gap-4 px-4">
+        <HomeLink />
+        <div role="alert" className="space-y-3 text-sm text-red-600">
+          <p>{loadError}</p>
+          <button
+            type="button"
+            className="underline"
+            onClick={() => {
+              setLoading(true);
+              setLoadError(null);
+              setNotFound(false);
+              setLoadAttempt((attempt) => attempt + 1);
+            }}
+          >
+            再読み込み
+          </button>
         </div>
       </div>
     );
@@ -574,7 +611,19 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     <div className="mx-auto w-full max-w-md px-4 pb-16">
       <div className="sticky top-0 z-40 -mx-4 mb-5 border-b border-zinc-200 bg-white/95 px-4 pt-6 pb-3 backdrop-blur dark:border-zinc-700 dark:bg-zinc-950/95">
         <div className="mb-3 flex items-center gap-3">
-          <HomeLink className="inline-flex shrink-0 items-center py-1 text-sm font-medium text-zinc-700 dark:text-zinc-200" />
+          <HomeLink
+            disabled={measurement.isCompleting}
+            onBeforeNavigate={async () => {
+              try {
+                await measurement.complete();
+                return true;
+              } catch {
+                setActiveTab("measure");
+                return false;
+              }
+            }}
+            className="inline-flex shrink-0 items-center py-1 text-sm font-medium text-zinc-700 dark:text-zinc-200"
+          />
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-base font-bold leading-tight">
               {race.name}
@@ -693,6 +742,11 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         </div>
       ) : (
         <MeasurementHistory
+          loading={realtime.loading}
+          loadError={realtime.error}
+          onReload={() => {
+            void realtime.reload();
+          }}
           sessions={historySessions}
           recordsBySession={historyRecordsBySession}
           observersById={realtime.observersById}
