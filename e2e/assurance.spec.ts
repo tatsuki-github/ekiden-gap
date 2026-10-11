@@ -31,6 +31,54 @@ async function failNextRecord(page: Page) {
   return failed!;
 }
 
+test("an old measuring snapshot cannot overwrite a confirmed completion", async ({
+  page,
+  audit,
+}) => {
+  // Isolate a stale HTTP snapshot from later websocket refreshes.
+  await page.routeWebSocket("**/realtime/v1/websocket**", (socket) =>
+    socket.close(),
+  );
+  await ready(page, audit.raceId);
+  await tap(page, labels[0]);
+  await recordCount(audit.raceId, 1);
+  let held = false;
+  let intercepted = false;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/rest/v1/measurement_sessions**", async (route) => {
+    if (route.request().method() === "GET" && !intercepted) {
+      intercepted = true;
+      const old = await route.fetch();
+      expect(
+        (await old.json()).some(
+          (s: { status: string }) => s.status === "measuring",
+        ),
+      ).toBe(true);
+      held = true;
+      await gate;
+      await route.fulfill({ response: old });
+    } else await route.continue();
+  });
+  try {
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect.poll(() => held).toBe(true);
+    await finish(page);
+    release();
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByText("計測中", { exact: true })).toHaveCount(0);
+    await expect(
+      page
+        .locator('[id^="session-"]')
+        .getByRole("button", { name: "編集", exact: true }),
+    ).toBeVisible();
+  } finally {
+    release();
+  }
+});
+
 test("deleting a completed session after its response was lost cannot resurrect it", async ({
   page,
   audit,

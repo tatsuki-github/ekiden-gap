@@ -271,6 +271,11 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     setObserverId(observer.id);
     setObserverName(observer.name);
     setJoined(true);
+    setObservers((previous) =>
+      previous.some((row) => row.id === observer.id)
+        ? previous.map((row) => (row.id === observer.id ? observer : row))
+        : [...previous, observer],
+    );
   }, []);
 
   const handleJoinNew = useCallback(
@@ -576,10 +581,15 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
     };
   }, [raceId, loadAttempt, applyJoinedObserver, ensureParticipationAllowed]);
 
-  const realtimeObservers = Object.values(realtime.observersById);
-  const visibleObservers = realtimeObservers.length
-    ? realtimeObservers.sort((a, b) => a.name.localeCompare(b.name, "ja"))
-    : observers;
+  // Joining already confirmed this observer over HTTP. Keep that metadata
+  // available even before Realtime's first observer snapshot arrives.
+  const historyObservers = {
+    ...Object.fromEntries(observers.map((observer) => [observer.id, observer])),
+    ...realtime.observersById,
+  };
+  const visibleObservers = Object.values(historyObservers).sort((a, b) =>
+    a.name.localeCompare(b.name, "ja"),
+  );
 
   if (loading) {
     return (
@@ -849,7 +859,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
           }}
           sessions={historySessions}
           recordsBySession={historyRecordsBySession}
-          observersById={realtime.observersById}
+          observersById={historyObservers}
           teams={teams}
           currentObserverId={observerId}
           currentObserverName={observerName}

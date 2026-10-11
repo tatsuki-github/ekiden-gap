@@ -24,11 +24,11 @@ type UseRaceRealtime = {
     sessionId: string,
     patch: Partial<
       Pick<MeasurementSession, "location_memo" | "comment" | "last_seen_at">
-    >
+    >,
   ) => void;
   upsertSessionLocally: (
     session: MeasurementSession,
-    records?: MeasurementRecord[]
+    records?: MeasurementRecord[],
   ) => void;
   removeSessionLocally: (sessionId: string) => void;
 };
@@ -36,7 +36,7 @@ type UseRaceRealtime = {
 function sortSessions(
   sessions: MeasurementSession[],
   recordsBySession: Record<string, MeasurementRecord[]>,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
 ): MeasurementSession[] {
   const activityMs = (session: MeasurementSession) => {
     const records = recordsBySession[session.id] ?? [];
@@ -55,11 +55,11 @@ function sortSessions(
 }
 
 async function settleStaleMeasuringSessions(
-  sessions: MeasurementSession[]
+  sessions: MeasurementSession[],
 ): Promise<boolean> {
   const now = Date.now();
   const stale = sessions.filter(
-    (s) => s.status === "measuring" && !isActivelyMeasuring(s, now)
+    (s) => s.status === "measuring" && !isActivelyMeasuring(s, now),
   );
   if (stale.length === 0) return false;
 
@@ -77,7 +77,7 @@ async function settleStaleMeasuringSessions(
         .eq("id", session.id)
         .eq("status", "measuring")
         .eq("last_seen_at", session.last_seen_at);
-    })
+    }),
   );
 
   return true;
@@ -89,7 +89,7 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
     Record<string, MeasurementRecord[]>
   >({});
   const [observersById, setObserversById] = useState<Record<string, Observer>>(
-    {}
+    {},
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -127,7 +127,7 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
           .select("*")
           .in(
             "session_id",
-            fetchedSessions.map((session) => session.id)
+            fetchedSessions.map((session) => session.id),
           )
           .order("measured_at_ms", { ascending: true });
         if (!isCurrent()) return;
@@ -153,10 +153,12 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
 
       const remaining = new Set(fetchedSessions.map((session) => session.id));
       const nextGrouped = Object.fromEntries(
-        Object.entries(grouped).filter(([id]) => remaining.has(id))
+        Object.entries(grouped).filter(([id]) => remaining.has(id)),
       );
       setObserversById(
-        Object.fromEntries(observers.map((observer) => [observer.id, observer]))
+        Object.fromEntries(
+          observers.map((observer) => [observer.id, observer]),
+        ),
       );
       setRecordsBySession(nextGrouped);
       setSessions(sortSessions(fetchedSessions, nextGrouped));
@@ -166,7 +168,7 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
       if (isCurrent()) {
         // Retain the last successful snapshot while showing a retryable error.
         setError(
-          "計測一覧の取得に失敗しました。通信を確認して再読み込みしてください。"
+          "計測一覧の取得に失敗しました。通信を確認して再読み込みしてください。",
         );
       }
     } finally {
@@ -212,7 +214,7 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
       setNowMs(tick);
 
       const hasStale = sessionsRef.current.some(
-        (s) => s.status === "measuring" && !isActivelyMeasuring(s, tick)
+        (s) => s.status === "measuring" && !isActivelyMeasuring(s, tick),
       );
       if (hasStale) {
         void loadInitial();
@@ -242,7 +244,7 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
         },
         () => {
           void loadInitial();
-        }
+        },
       )
       .on(
         "postgres_changes",
@@ -253,7 +255,7 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
         },
         () => {
           void loadInitial();
-        }
+        },
       )
       .on(
         "postgres_changes",
@@ -265,7 +267,7 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
         },
         () => {
           void loadInitial();
-        }
+        },
       )
       .subscribe((status) => {
         if (active && status === "SUBSCRIBED") void reload();
@@ -277,8 +279,16 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
     };
   }, [raceId, loadInitial, reload]);
 
+  // A confirmed local write is newer than every request already in flight.
+  // Otherwise an old measuring snapshot can undo a completion/edit in the UI.
+  const markLocalMutation = useCallback(() => {
+    invalidateRequests();
+    setLoading(false);
+  }, [invalidateRequests]);
+
   const renameObserverLocally = useCallback(
     (observerId: string, name: string) => {
+      markLocalMutation();
       setObserversById((prev) => {
         const current = prev[observerId];
         if (!current) return prev;
@@ -288,7 +298,7 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
         };
       });
     },
-    []
+    [markLocalMutation],
   );
 
   const updateSessionLocally = useCallback(
@@ -296,23 +306,25 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
       sessionId: string,
       patch: Partial<
         Pick<MeasurementSession, "location_memo" | "comment" | "last_seen_at">
-      >
+      >,
     ) => {
+      markLocalMutation();
       setSessions((prev) =>
         prev.map((session) =>
-          session.id === sessionId ? { ...session, ...patch } : session
-        )
+          session.id === sessionId ? { ...session, ...patch } : session,
+        ),
       );
     },
-    []
+    [markLocalMutation],
   );
 
   const upsertSessionLocally = useCallback(
     (session: MeasurementSession, records?: MeasurementRecord[]) => {
+      markLocalMutation();
       setSessions((prev) => {
         if (prev.some((s) => s.id === session.id)) {
           return prev.map((s) =>
-            s.id === session.id ? { ...s, ...session } : s
+            s.id === session.id ? { ...s, ...session } : s,
           );
         }
         return [session, ...prev];
@@ -324,17 +336,21 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
         }));
       }
     },
-    []
+    [markLocalMutation],
   );
 
-  const removeSessionLocally = useCallback((sessionId: string) => {
-    setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-    setRecordsBySession((prev) => {
-      const next = { ...prev };
-      delete next[sessionId];
-      return next;
-    });
-  }, []);
+  const removeSessionLocally = useCallback(
+    (sessionId: string) => {
+      markLocalMutation();
+      setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      setRecordsBySession((prev) => {
+        const next = { ...prev };
+        delete next[sessionId];
+        return next;
+      });
+    },
+    [markLocalMutation],
+  );
 
   // Recompute "active" using current clock so consumers get fresh isActivelyMeasuring
   const sessionsForUi = sortSessions(sessions, recordsBySession, nowMs);
