@@ -7,6 +7,9 @@ const PREFIX = "ekiden-measurement-outbox:";
 const CHANGE = "ekiden-outbox-change";
 export const OUTBOX_DISCARD_EVENT = "ekiden-outbox-discard";
 const active = new Set<string>();
+// A storage error must not discard records during an in-page mode/navigation
+// change. RAM is a fallback only; it cannot survive closing this document.
+const volatile = new Map<string, MeasurementDraft>();
 
 export type MeasurementDraft = {
   version: 1;
@@ -18,40 +21,45 @@ export type MeasurementDraft = {
   finish: boolean;
   sessionSaved: boolean;
   updatedAt: number;
+  hasUnsent?: boolean;
 };
 
 function read(id: string): MeasurementDraft | null {
+  const memory = volatile.get(id) ?? null;
   try {
     const draft = JSON.parse(localStorage.getItem(PREFIX + id) ?? "null");
     return draft?.version === 1 &&
       draft.session?.id === id &&
       Array.isArray(draft.records) &&
       Array.isArray(draft.deletedIds)
-      ? draft
-      : null;
+      ? memory && memory.revision >= draft.revision
+        ? memory
+        : draft
+      : memory;
   } catch {
-    return null;
+    return memory;
   }
 }
 
 export function saveMeasurementDraft(
   draft: Omit<MeasurementDraft, "version" | "revision" | "updatedAt">,
 ): boolean {
+  const next: MeasurementDraft = {
+    ...draft,
+    version: 1,
+    revision: (read(draft.session.id)?.revision ?? 0) + 1,
+    updatedAt: Date.now(),
+  };
+  let durable = false;
   try {
-    localStorage.setItem(
-      PREFIX + draft.session.id,
-      JSON.stringify({
-        ...draft,
-        version: 1,
-        revision: (read(draft.session.id)?.revision ?? 0) + 1,
-        updatedAt: Date.now(),
-      }),
-    );
-    window.dispatchEvent(new Event(CHANGE));
-    return true;
+    localStorage.setItem(PREFIX + draft.session.id, JSON.stringify(next));
+    volatile.delete(draft.session.id);
+    durable = true;
   } catch {
-    return false;
+    volatile.set(draft.session.id, next);
   }
+  window.dispatchEvent(new Event(CHANGE));
+  return durable;
 }
 
 export function setMeasurementActive(id: string, measuring: boolean) {
@@ -60,6 +68,7 @@ export function setMeasurementActive(id: string, measuring: boolean) {
 }
 
 export function removeMeasurementDraft(id: string) {
+  volatile.delete(id);
   try {
     localStorage.removeItem(PREFIX + id);
     window.dispatchEvent(new Event(CHANGE));
@@ -69,6 +78,14 @@ export function removeMeasurementDraft(id: string) {
   active.delete(id);
 }
 
+export function hasVolatileMeasurements(): boolean {
+  return [...volatile.values()].some(
+    (draft) =>
+      draft.hasUnsent !== false &&
+      (draft.records.length > 0 || draft.deletedIds.length > 0),
+  );
+}
+
 /** Explicit deletion must also stop an open tab from journaling the deleted session again. */
 export function discardMeasurementDraft(id: string) {
   removeMeasurementDraft(id);
@@ -76,21 +93,24 @@ export function discardMeasurementDraft(id: string) {
 }
 
 export function pendingMeasurementDrafts(): MeasurementDraft[] {
+  let keys: string[] = [];
   try {
-    return Object.keys(localStorage)
+    keys = Object.keys(localStorage)
       .filter((key) => key.startsWith(PREFIX))
-      .map((key) => read(key.slice(PREFIX.length)))
-      .filter((draft): draft is MeasurementDraft =>
-        Boolean(
-          draft &&
-            !active.has(draft.session.id) &&
-            (draft.finish ||
-              Date.now() - draft.updatedAt > MEASURING_ACTIVE_TTL_MS),
-        ),
-      );
+      .map((key) => key.slice(PREFIX.length));
   } catch {
-    return [];
+    /* RAM records remain available even when all storage access fails. */
   }
+  return [...new Set([...keys, ...volatile.keys()])]
+    .map(read)
+    .filter((draft): draft is MeasurementDraft =>
+      Boolean(
+        draft &&
+          !active.has(draft.session.id) &&
+          (draft.finish ||
+            Date.now() - draft.updatedAt > MEASURING_ACTIVE_TTL_MS),
+      ),
+    );
 }
 
 /** Serialize recovery with foreground saves, including saves in another tab. */
