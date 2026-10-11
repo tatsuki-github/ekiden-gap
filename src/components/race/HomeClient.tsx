@@ -32,14 +32,14 @@ export function HomeClient() {
             大会を選んで参加
           </p>
         </div>
-        {adminReady && isAdmin && (
+        {adminReady && isAdmin && !creating && (
           <button
             type="button"
-            onClick={() => setCreating((open) => !open)}
+            onClick={() => setCreating(true)}
             aria-expanded={creating}
             className="mt-0.5 shrink-0 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-semibold text-zinc-800 dark:border-zinc-600 dark:text-zinc-100"
           >
-            {creating ? "閉じる" : "新規作成"}
+            新規作成
           </button>
         )}
       </div>
@@ -50,7 +50,7 @@ export function HomeClient() {
         </div>
       )}
 
-      <RaceBrowser isAdmin={adminReady ? isAdmin : false} />
+      {!creating && <RaceBrowser isAdmin={adminReady ? isAdmin : false} />}
     </main>
   );
 }

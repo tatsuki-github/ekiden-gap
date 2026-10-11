@@ -28,7 +28,39 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
   const periodFocusBaselineRef = useRef({ starts: "", ends: "" });
   const [teams, setTeams] = useState(["", ""]);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const raceIdRef = useRef<string | null>(null);
+  const pendingRaceIdRef = useRef<string | null>(null);
+  const teamIdsRef = useRef<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [cleanupFailed, setCleanupFailed] = useState(false);
+
+  const removePendingRace = async () => {
+    const id = pendingRaceIdRef.current;
+    if (!id) return;
+    const { error } = await supabase.from("races").delete().eq("id", id);
+    if (error) throw error;
+    pendingRaceIdRef.current = null;
+    setCleanupFailed(false);
+  };
+
+  const handleCancel = async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      await removePendingRace();
+      onCancel?.();
+    } catch {
+      setCleanupFailed(true);
+      setError(
+        "作成途中の大会の削除に失敗しました。通信を確認して再試行してください。",
+      );
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
 
   const updateTeam = (index: number, value: string) => {
     setTeams((prev) => prev.map((t, i) => (i === index ? value : t)));
@@ -75,7 +107,7 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submittingRef.current) return;
 
     const form = e.currentTarget;
     const { rawStarts, rawEnds } = commitParticipationPeriodFormValues(form, {
@@ -90,7 +122,9 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
     trustedPeriodRef.current = { rawStarts, rawEnds };
     setParticipationStartsAt(rawStarts);
     setParticipationEndsAt(rawEnds);
+    submittingRef.current = true;
     setSubmitting(true);
+    let failureMessage = "大会の作成に失敗しました";
 
     try {
       const profileName = await resolveDeviceProfileName();
@@ -119,42 +153,66 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
         return;
       }
 
-      const { data: race, error: raceError } = await supabase
+      // IDs belong to this form attempt, including retries after a lost response
+      // or a failed rollback. Never allocate a second race for the same attempt.
+      const raceId = raceIdRef.current ?? crypto.randomUUID();
+      raceIdRef.current = raceId;
+      pendingRaceIdRef.current = raceId;
+      const { error: raceError } = await supabase
         .from("races")
-        .insert({
-          name: trimmedName,
-          category,
-          participation_starts_at: startsAt,
-          participation_ends_at: endsAt,
-        })
-        .select("*")
-        .single();
+        .upsert(
+          {
+            id: raceId,
+            name: trimmedName,
+            category,
+            participation_starts_at: startsAt,
+            participation_ends_at: endsAt,
+          },
+          { onConflict: "id" },
+        );
 
-      if (raceError || !race) {
-        setError("大会の作成に失敗しました");
-        return;
-      }
+      if (raceError) throw raceError;
 
-      const { error: teamsError } = await supabase.from("teams").insert(
-        trimmedTeams.map((teamName, index) => ({
-          race_id: race.id,
+      failureMessage = "チームの登録に失敗しました";
+      const rows = trimmedTeams.map((teamName, index) => {
+        const id = teamIdsRef.current[index] ?? crypto.randomUUID();
+        teamIdsRef.current[index] = id;
+        return {
+          id,
+          race_id: raceId,
           name: teamName,
           display_order: index,
-        }))
-      );
+        };
+      });
+      const { error: teamsError } = await supabase
+        .from("teams")
+        .upsert(rows, { onConflict: "id" });
+      if (teamsError) throw teamsError;
 
-      if (teamsError) {
-        // Roll back the race row so we don't leave an empty orphan race.
-        await supabase.from("races").delete().eq("id", race.id);
-        setError("チームの登録に失敗しました");
-        return;
+      // The user can shorten the team list before retrying a partial save.
+      const obsoleteIds = teamIdsRef.current.slice(rows.length);
+      if (obsoleteIds.length) {
+        const { error: deleteError } = await supabase
+          .from("teams")
+          .delete()
+          .eq("race_id", raceId)
+          .in("id", obsoleteIds);
+        if (deleteError) throw deleteError;
       }
 
-      window.location.assign(`/races/${race.id}`);
+      pendingRaceIdRef.current = null;
+      setCleanupFailed(false);
+      window.location.assign(`/races/${raceId}`);
       return;
     } catch {
-      setError("大会の作成に失敗しました");
+      try {
+        await removePendingRace();
+      } catch {
+        setCleanupFailed(true);
+      }
+      setError(failureMessage);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -170,7 +228,8 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
         {onCancel && (
           <button
             type="button"
-            onClick={onCancel}
+            disabled={submitting}
+            onClick={() => void handleCancel()}
             className="text-sm text-zinc-500 underline"
           >
             キャンセル
@@ -284,6 +343,11 @@ export function CreateRaceForm({ onCancel }: CreateRaceFormProps) {
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
+      {cleanupFailed && (
+        <p role="alert" className="text-sm text-red-600">
+          作成途中の大会を削除できませんでした。この画面から作成またはキャンセルを再試行してください。
+        </p>
+      )}
 
       <button
         type="submit"
