@@ -13,6 +13,9 @@ import type {
 } from "@/types/database";
 
 type UseRaceRealtime = {
+  loading: boolean;
+  error: string | null;
+  reload: () => Promise<void>;
   sessions: MeasurementSession[];
   recordsBySession: Record<string, MeasurementRecord[]>;
   observersById: Record<string, Observer>;
@@ -52,8 +55,7 @@ function sortSessions(
 }
 
 async function settleStaleMeasuringSessions(
-  sessions: MeasurementSession[],
-  recordsBySession: Record<string, MeasurementRecord[]>
+  sessions: MeasurementSession[]
 ): Promise<boolean> {
   const now = Date.now();
   const stale = sessions.filter(
@@ -63,15 +65,8 @@ async function settleStaleMeasuringSessions(
 
   await Promise.all(
     stale.map(async (session) => {
-      const records = recordsBySession[session.id] ?? [];
-      if (records.length === 0) {
-        await supabase
-          .from("measurement_sessions")
-          .delete()
-          .eq("id", session.id)
-          .eq("status", "measuring");
-        return;
-      }
+      // Viewing history must never delete a session and cascade its records.
+      // Empty stale sessions can be completed without destroying late writes.
       const completedAt = session.last_seen_at || new Date().toISOString();
       await supabase
         .from("measurement_sessions")
@@ -80,7 +75,8 @@ async function settleStaleMeasuringSessions(
           completed_at: completedAt,
         })
         .eq("id", session.id)
-        .eq("status", "measuring");
+        .eq("status", "measuring")
+        .eq("last_seen_at", session.last_seen_at);
     })
   );
 
@@ -95,77 +91,119 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
   const [observersById, setObserversById] = useState<Record<string, Observer>>(
     {}
   );
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const requestRevisionRef = useRef(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const sessionsRef = useRef(sessions);
   const recordsRef = useRef(recordsBySession);
-  sessionsRef.current = sessions;
-  recordsRef.current = recordsBySession;
+  useEffect(() => {
+    sessionsRef.current = sessions;
+    recordsRef.current = recordsBySession;
+  }, [sessions, recordsBySession]);
 
   const loadInitial = useCallback(async () => {
-    const [sessionsRes, observersRes] = await Promise.all([
-      supabase
-        .from("measurement_sessions")
-        .select("*")
-        .eq("race_id", raceId)
-        .in("status", ["measuring", "completed"]),
-      supabase.from("observers").select("*").eq("race_id", raceId),
-    ]);
+    const revision = ++requestRevisionRef.current;
+    const isCurrent = () => revision === requestRevisionRef.current;
+    try {
+      const [sessionsRes, observersRes] = await Promise.all([
+        supabase
+          .from("measurement_sessions")
+          .select("*")
+          .eq("race_id", raceId)
+          .in("status", ["measuring", "completed"]),
+        supabase.from("observers").select("*").eq("race_id", raceId),
+      ]);
+      if (!isCurrent()) return;
+      if (sessionsRes.error) throw sessionsRes.error;
+      if (observersRes.error) throw observersRes.error;
 
-    let fetchedSessions = (sessionsRes.data ?? []) as MeasurementSession[];
-    const observers = (observersRes.data ?? []) as Observer[];
-
-    setObserversById(Object.fromEntries(observers.map((o) => [o.id, o])));
-
-    if (fetchedSessions.length === 0) {
-      setSessions([]);
-      setRecordsBySession({});
-      return;
-    }
-
-    const sessionIds = fetchedSessions.map((s) => s.id);
-    const { data: records } = await supabase
-      .from("measurement_records")
-      .select("*")
-      .in("session_id", sessionIds)
-      .order("measured_at_ms", { ascending: true });
-
-    const grouped: Record<string, MeasurementRecord[]> = {};
-    for (const record of (records ?? []) as MeasurementRecord[]) {
-      if (!grouped[record.session_id]) grouped[record.session_id] = [];
-      grouped[record.session_id].push(record);
-    }
-
-    const settled = await settleStaleMeasuringSessions(
-      fetchedSessions,
-      grouped
-    );
-    if (settled) {
-      const { data: refreshed } = await supabase
-        .from("measurement_sessions")
-        .select("*")
-        .eq("race_id", raceId)
-        .in("status", ["measuring", "completed"]);
-      fetchedSessions = (refreshed ?? []) as MeasurementSession[];
-
-      const refreshedIds = new Set(fetchedSessions.map((s) => s.id));
-      const nextGrouped: Record<string, MeasurementRecord[]> = {};
-      for (const id of refreshedIds) {
-        if (grouped[id]) nextGrouped[id] = grouped[id];
+      let fetchedSessions = (sessionsRes.data ?? []) as MeasurementSession[];
+      const observers = (observersRes.data ?? []) as Observer[];
+      const grouped: Record<string, MeasurementRecord[]> = {};
+      if (fetchedSessions.length > 0) {
+        const recordsRes = await supabase
+          .from("measurement_records")
+          .select("*")
+          .in(
+            "session_id",
+            fetchedSessions.map((session) => session.id)
+          )
+          .order("measured_at_ms", { ascending: true });
+        if (!isCurrent()) return;
+        // A failed read is unknown data, never proof that a session is empty.
+        if (recordsRes.error) throw recordsRes.error;
+        for (const record of (recordsRes.data ?? []) as MeasurementRecord[]) {
+          (grouped[record.session_id] ??= []).push(record);
+        }
       }
+
+      const settled = await settleStaleMeasuringSessions(fetchedSessions);
+      if (!isCurrent()) return;
+      if (settled) {
+        const refreshed = await supabase
+          .from("measurement_sessions")
+          .select("*")
+          .eq("race_id", raceId)
+          .in("status", ["measuring", "completed"]);
+        if (!isCurrent()) return;
+        if (refreshed.error) throw refreshed.error;
+        fetchedSessions = (refreshed.data ?? []) as MeasurementSession[];
+      }
+
+      const remaining = new Set(fetchedSessions.map((session) => session.id));
+      const nextGrouped = Object.fromEntries(
+        Object.entries(grouped).filter(([id]) => remaining.has(id))
+      );
+      setObserversById(
+        Object.fromEntries(observers.map((observer) => [observer.id, observer]))
+      );
       setRecordsBySession(nextGrouped);
       setSessions(sortSessions(fetchedSessions, nextGrouped));
       setNowMs(Date.now());
-      return;
+      setError(null);
+    } catch {
+      if (isCurrent()) {
+        // Retain the last successful snapshot while showing a retryable error.
+        setError(
+          "計測一覧の取得に失敗しました。通信を確認して再読み込みしてください。"
+        );
+      }
+    } finally {
+      if (isCurrent()) setLoading(false);
     }
-
-    setRecordsBySession(grouped);
-    setSessions(sortSessions(fetchedSessions, grouped));
-    setNowMs(Date.now());
   }, [raceId]);
 
-  useEffect(() => {
-    void loadInitial();
+  const reload = useCallback(() => {
+    setLoading(true);
+    return loadInitial();
   }, [loadInitial]);
+  const invalidateRequests = useCallback(() => {
+    requestRevisionRef.current++;
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void loadInitial();
+    });
+    const refresh = () => {
+      void reload();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener("online", refresh);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      active = false;
+      invalidateRequests();
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [loadInitial, reload, invalidateRequests]);
 
   // Viewers must poll: if the other client dies without writing, no Realtime event fires.
   useEffect(() => {
@@ -191,6 +229,7 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
   }, [loadInitial]);
 
   useEffect(() => {
+    let active = true;
     const channel = supabase
       .channel(`race:${raceId}`)
       .on(
@@ -228,12 +267,15 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
           void loadInitial();
         }
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (active && status === "SUBSCRIBED") void reload();
+      });
 
     return () => {
+      active = false;
       void supabase.removeChannel(channel);
     };
-  }, [raceId, loadInitial]);
+  }, [raceId, loadInitial, reload]);
 
   const renameObserverLocally = useCallback(
     (observerId: string, name: string) => {
@@ -269,7 +311,9 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
     (session: MeasurementSession, records?: MeasurementRecord[]) => {
       setSessions((prev) => {
         if (prev.some((s) => s.id === session.id)) {
-          return prev.map((s) => (s.id === session.id ? { ...s, ...session } : s));
+          return prev.map((s) =>
+            s.id === session.id ? { ...s, ...session } : s
+          );
         }
         return [session, ...prev];
       });
@@ -296,6 +340,9 @@ export function useRaceRealtime(raceId: string): UseRaceRealtime {
   const sessionsForUi = sortSessions(sessions, recordsBySession, nowMs);
 
   return {
+    loading,
+    error,
+    reload,
     sessions: sessionsForUi,
     recordsBySession,
     observersById,

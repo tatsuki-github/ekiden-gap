@@ -21,6 +21,9 @@ import type {
 } from "@/types/database";
 
 type MeasurementHistoryProps = {
+  loading?: boolean;
+  loadError?: string | null;
+  onReload?: () => void;
   sessions: MeasurementSession[];
   recordsBySession: Record<string, MeasurementRecord[]>;
   observersById: Record<string, Observer>;
@@ -42,6 +45,9 @@ type MeasurementHistoryProps = {
 };
 
 export function MeasurementHistory({
+  loading = false,
+  loadError = null,
+  onReload,
   sessions,
   recordsBySession,
   observersById,
@@ -314,17 +320,6 @@ export function MeasurementHistory({
       ? observersById[pendingBlockSession.observer_id] ?? null
       : null;
 
-  if (displaySessions.length === 0) {
-    return (
-      <section className="space-y-2">
-        <h2 className="text-base font-semibold text-zinc-700 dark:text-zinc-200">
-          計測一覧
-        </h2>
-        <p className="text-sm text-zinc-500">まだ計測がありません</p>
-      </section>
-    );
-  }
-
   const hasPracticeSessions = displaySessions.some((session) =>
     localOnlySessionIds?.has(session.id)
   );
@@ -334,6 +329,29 @@ export function MeasurementHistory({
       <h2 className="text-base font-semibold text-zinc-700 dark:text-zinc-200">
         計測一覧
       </h2>
+      {loading && (
+        <p role="status" className="text-sm text-zinc-500">
+          計測一覧を読み込み中…
+        </p>
+      )}
+      {loadError && (
+        <div role="alert" className="space-y-2 text-sm text-red-600">
+          <p>{loadError}</p>
+          {onReload && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={onReload}
+              className="underline disabled:opacity-50"
+            >
+              再読み込み
+            </button>
+          )}
+        </div>
+      )}
+      {displaySessions.length === 0 && !loading && !loadError && (
+        <p className="text-sm text-zinc-500">まだ計測がありません</p>
+      )}
       {hasPracticeSessions && (
         <p
           role="status"

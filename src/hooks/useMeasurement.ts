@@ -52,6 +52,9 @@ export function useMeasurement({
   const [isUndoing, setIsUndoing] = useState(false);
   const [completionError, setCompletionError] = useState<string | null>(null);
   const completingRef = useRef(false);
+  const completingPromiseRef = useRef<ReturnType<UseMeasurement["complete"]> | null>(
+    null
+  );
   const pendingWritesRef = useRef(new Map<string, Promise<void>>());
   const undoPromiseRef = useRef<Promise<void> | null>(null);
   const tappedTeamIdsRef = useRef<Set<string>>(new Set());
@@ -271,12 +274,14 @@ export function useMeasurement({
     clearLocalMeasurement();
   }, [clearLocalMeasurement]);
 
+  const measuringSessionId = session?.id ?? null;
+  const measuringSessionStatus = session?.status ?? null;
   useEffect(() => {
-    if (!session || session.status !== "measuring") {
+    if (!measuringSessionId || measuringSessionStatus !== "measuring") {
       return;
     }
 
-    const sessionId = session.id;
+    const sessionId = measuringSessionId;
 
     // Keep heartbeats while backgrounded so other open race pages do not
     // settle this session as stale after ~45s. Do not auto-complete on
@@ -298,7 +303,12 @@ export function useMeasurement({
       window.clearInterval(timer);
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
-  }, [session, touchPresence, leaveMeasuringSession]);
+  }, [
+    measuringSessionId,
+    measuringSessionStatus,
+    touchPresence,
+    leaveMeasuringSession,
+  ]);
 
   const syncRecord = useCallback(
     (record: LocalMeasurementRecord): Promise<void> => {
@@ -447,87 +457,97 @@ export function useMeasurement({
     setReferenceTeamId(teamId);
   }, []);
 
-  const complete = useCallback(async () => {
-    if (completingRef.current) return null;
-    completingRef.current = true;
-    setIsCompleting(true);
-    setCompletionError(null);
-    try {
-      await undoPromiseRef.current;
-      await Promise.all(pendingWritesRef.current.values());
-      await Promise.all(
-        recordsRef.current
-          .filter((record) => record.syncStatus !== "synced")
-          .map(syncRecord),
-      );
-      if (recordsRef.current.some((record) => record.syncStatus !== "synced")) {
-        throw new Error("Unsynced measurement records");
-      }
-
-      // Fast taps can open complete() while the session insert is still in flight.
-      if (ensureSessionPromiseRef.current) {
-        await ensureSessionPromiseRef.current;
-      }
-
-      const current = sessionRef.current;
-      if (!current || current.status !== "measuring") return null;
-      if (recordsRef.current.length === 0) return null;
-
-      const completedAt = new Date().toISOString();
-      const shouldPersist = persistRef.current;
-
-      if (shouldPersist) {
-        const { data, error } = await supabase
-          .from("measurement_sessions")
-          .update({
-            status: "completed",
-            completed_at: completedAt,
-            last_seen_at: completedAt,
-          })
-          .eq("id", current.id)
-          .eq("status", "measuring")
-          .select("id")
-          .maybeSingle();
-
-        if (error) {
-          throw error;
+  const complete = useCallback((): ReturnType<UseMeasurement["complete"]> => {
+    if (completingPromiseRef.current) return completingPromiseRef.current;
+    const operation = (async () => {
+      completingRef.current = true;
+      setIsCompleting(true);
+      setCompletionError(null);
+      try {
+        await undoPromiseRef.current;
+        await Promise.all(pendingWritesRef.current.values());
+        await Promise.all(
+          recordsRef.current
+            .filter((record) => record.syncStatus !== "synced")
+            .map(syncRecord),
+        );
+        if (recordsRef.current.some((record) => record.syncStatus !== "synced")) {
+          throw new Error("Unsynced measurement records");
         }
 
-        // Session may already have been completed by leave/reopen cleanup.
-        if (!data) {
-          const { data: existing, error: existingError } = await supabase
+        // Fast taps can open complete() while the session insert is still in flight.
+        if (ensureSessionPromiseRef.current) {
+          await ensureSessionPromiseRef.current;
+        }
+
+        const current = sessionRef.current;
+        if (!current || current.status !== "measuring") return null;
+        if (recordsRef.current.length === 0) return null;
+
+        const completedAt = new Date().toISOString();
+        const shouldPersist = persistRef.current;
+
+        if (shouldPersist) {
+          const { data, error } = await supabase
             .from("measurement_sessions")
-            .select("id, status")
+            .update({
+              status: "completed",
+              completed_at: completedAt,
+              last_seen_at: completedAt,
+            })
             .eq("id", current.id)
+            .eq("status", "measuring")
+            .select("id")
             .maybeSingle();
-          if (existingError) throw existingError;
-          if (!existing || existing.status !== "completed") {
-            throw new Error("Failed to complete measurement session");
+
+          if (error) {
+            throw error;
+          }
+
+          // Session may already have been completed by leave/reopen cleanup.
+          if (!data) {
+            const { data: existing, error: existingError } = await supabase
+              .from("measurement_sessions")
+              .select("id, status")
+              .eq("id", current.id)
+              .maybeSingle();
+            if (existingError) throw existingError;
+            if (!existing || existing.status !== "completed") {
+              throw new Error("Failed to complete measurement session");
+            }
           }
         }
+
+        const records: MeasurementRecord[] = recordsRef.current.map(
+          ({ syncStatus: _syncStatus, ...record }) => record,
+        );
+        const completed: MeasurementSession = {
+          ...current,
+          status: "completed",
+          completed_at: completedAt,
+          last_seen_at: completedAt,
+        };
+
+        clearLocalMeasurement();
+        return { session: completed, records, persisted: shouldPersist };
+      } catch (error) {
+        setCompletionError(
+          "計測の保存に失敗しました。記録はこの画面に残っています。通信を確認して再送するか、もう一度計測終了を押してください。",
+        );
+        throw error;
+      } finally {
+        completingRef.current = false;
+        setIsCompleting(false);
       }
-
-      const records: MeasurementRecord[] = recordsRef.current.map(
-        ({ syncStatus: _syncStatus, ...record }) => record,
-      );
-      const completed: MeasurementSession = {
-        ...current,
-        status: "completed",
-        completed_at: completedAt,
-        last_seen_at: completedAt,
-      };
-
-      clearLocalMeasurement();
-      return { session: completed, records, persisted: shouldPersist };
-    } catch (error) {
-      setCompletionError(
-        "計測の保存に失敗しました。記録はこの画面に残っています。通信を確認して再送するか、もう一度計測終了を押してください。",
-      );
-      throw error;
-    } finally {
-      completingRef.current = false;
-      setIsCompleting(false);
-    }
+    })();
+    completingPromiseRef.current = operation;
+    const release = () => {
+      if (completingPromiseRef.current === operation) {
+        completingPromiseRef.current = null;
+      }
+    };
+    void operation.then(release, release);
+    return operation;
   }, [clearLocalMeasurement, syncRecord]);
 
   const startNew = useCallback(async () => {
