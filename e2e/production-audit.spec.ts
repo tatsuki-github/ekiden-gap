@@ -33,10 +33,14 @@ const test = base.extend<{
         },
       ]);
     const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    const onPageError = (error: Error) => errors.push(error.message);
+    page.on("pageerror", onPageError);
     try {
       await runFixture({ ...race, deviceId });
     } finally {
+      // Cleanup navigation can cancel WebKit prefetches. Assert errors from
+      // the tested user flow, rather than from fixture teardown.
+      page.off("pageerror", onPageError);
       try {
         await testInfo.attach("failure-page", {
           body: await page.screenshot({
