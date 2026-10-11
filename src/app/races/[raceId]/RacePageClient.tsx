@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { HomeLink } from "@/components/HomeLink";
 import { HelpButton, HelpGuideDialog } from "@/components/help/HelpGuideDialog";
 import { MeasurementHistory } from "@/components/history/MeasurementHistory";
@@ -78,6 +78,7 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
   const [observers, setObservers] = useState<Observer[]>([]);
   const [locationPresets, setLocationPresets] = useState<string[]>([]);
   const [commentPresets, setCommentPresets] = useState<string[]>([]);
+  const locationPresetIdsRef = useRef(new Map<string, string>());
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -437,12 +438,20 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
         return;
       }
 
-      const { error } = await supabase.from("race_presets").insert({
-        race_id: raceId,
-        kind: "location",
-        label: trimmed,
-        display_order: locationPresets.length,
-      });
+      // Reuse the ID if the INSERT committed but its response was lost.
+      const key = `${raceId}:${trimmed}`;
+      const id = locationPresetIdsRef.current.get(key) ?? crypto.randomUUID();
+      locationPresetIdsRef.current.set(key, id);
+      const { error } = await supabase.from("race_presets").upsert(
+        {
+          id,
+          race_id: raceId,
+          kind: "location",
+          label: trimmed,
+          display_order: locationPresets.length,
+        },
+        { onConflict: "id" },
+      );
 
       if (error) throw error;
 

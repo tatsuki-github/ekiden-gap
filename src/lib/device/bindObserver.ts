@@ -13,7 +13,8 @@ export async function findObserverForDevice(
     .eq("race_id", raceId)
     .maybeSingle();
 
-  if (error || !binding) return null;
+  if (error) throw error;
+  if (!binding) return null;
 
   const { data: observer, error: observerError } = await supabase
     .from("observers")
@@ -22,7 +23,8 @@ export async function findObserverForDevice(
     .eq("race_id", raceId)
     .maybeSingle();
 
-  if (observerError || !observer) return null;
+  if (observerError) throw observerError;
+  if (!observer) return null;
   return observer as Observer;
 }
 

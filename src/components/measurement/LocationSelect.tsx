@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PresetChips } from "./PresetChips";
 
 type LocationSelectProps = {
@@ -24,6 +24,7 @@ export function LocationSelect({
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [pulsing, setPulsing] = useState(false);
   const [lastPulseKey, setLastPulseKey] = useState(pulseKey);
@@ -50,12 +51,14 @@ export function LocationSelect({
   };
 
   const submitAdd = async () => {
+    if (savingRef.current) return;
     const trimmed = draft.trim();
     if (!trimmed) {
       setError("地点名を入力してください");
       return;
     }
 
+    savingRef.current = true;
     setSaving(true);
     setError(null);
     try {
@@ -64,6 +67,7 @@ export function LocationSelect({
     } catch {
       setError("地点の追加に失敗しました");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -102,6 +106,7 @@ export function LocationSelect({
             setError(null);
             setDraft("");
           }}
+          disabled={saving}
           aria-label="地点を追加"
           aria-expanded={adding}
           className={
@@ -125,6 +130,7 @@ export function LocationSelect({
           <input
             id="location-add-input"
             type="text"
+            disabled={saving}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
