@@ -630,32 +630,35 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
               <p className="mt-1">{practiceMessage}</p>
             </div>
           )}
-          <MeasurementPanel
-            locationMemo={locationMemo}
-            onLocationMemoChange={handleLocationMemoChange}
-            onAddLocationPreset={handleAddLocationPreset}
-            locationPresets={locationPresets}
-            teams={teams}
-            previousRecords={previousRecords}
-            records={measurement.records}
-            referenceTeamId={measurement.referenceTeamId}
-            onTapTeam={(teamId) => {
-              void measurement.tapTeam(teamId);
-            }}
-            onUndo={() => {
-              void measurement.undo();
-            }}
-            onComplete={() =>
-              measurement
-                .complete()
-                .then((completed) => {
+          <fieldset
+            disabled={measurement.isCompleting}
+            aria-busy={measurement.isCompleting}
+          >
+            <MeasurementPanel
+              isUndoing={measurement.isUndoing}
+              locationMemo={locationMemo}
+              onLocationMemoChange={handleLocationMemoChange}
+              onAddLocationPreset={handleAddLocationPreset}
+              locationPresets={locationPresets}
+              teams={teams}
+              previousRecords={previousRecords}
+              records={measurement.records}
+              referenceTeamId={measurement.referenceTeamId}
+              onTapTeam={(teamId) => {
+                void measurement.tapTeam(teamId);
+              }}
+              onUndo={() => {
+                void measurement.undo();
+              }}
+              onComplete={() =>
+                measurement.complete().then((completed) => {
                   if (completed) {
                     // Use the same persist decision complete() used, not a
                     // possibly-stale render-time canPersist closure.
                     if (completed.persisted) {
                       realtime.upsertSessionLocally(
                         completed.session,
-                        completed.records
+                        completed.records,
                       );
                     } else {
                       setPracticeSessions((prev) => [
@@ -671,14 +674,22 @@ export function RacePageClient({ raceId }: RacePageClientProps) {
                     setActiveTab("display");
                   }
                 })
-                .catch(() => {
-                  // Keep the measure tab open so the user can retry sync / complete.
-                })
-            }
-            onRetrySync={(recordId) => {
-              void measurement.retrySync(recordId);
-            }}
-          />
+              }
+              onRetrySync={(recordId) => {
+                void measurement.retrySync(recordId);
+              }}
+            />
+          </fieldset>
+          {measurement.isCompleting && (
+            <p role="status" className="text-sm text-zinc-500">
+              計測を保存中…
+            </p>
+          )}
+          {measurement.completionError && (
+            <p role="alert" className="text-sm text-red-600">
+              {measurement.completionError}
+            </p>
+          )}
         </div>
       ) : (
         <MeasurementHistory

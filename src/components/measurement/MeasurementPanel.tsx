@@ -18,6 +18,7 @@ import { TeamButton } from "./TeamButton";
 import { UndoButton } from "./UndoButton";
 
 type MeasurementPanelProps = {
+  isUndoing?: boolean;
   locationMemo: string;
   onLocationMemoChange: (value: string) => void;
   onAddLocationPreset: (label: string) => void | Promise<void>;
@@ -54,6 +55,7 @@ function useLiveGapFromReference(
 }
 
 export function MeasurementPanel({
+  isUndoing = false,
   locationMemo,
   onLocationMemoChange,
   onAddLocationPreset,
@@ -126,6 +128,7 @@ export function MeasurementPanel({
 
   // All teams tapped → finish automatically.
   useEffect(() => {
+    if (isUndoing) return;
     const prevCount = previousRecordCountRef.current;
     previousRecordCountRef.current = records.length;
 
@@ -135,7 +138,7 @@ export function MeasurementPanel({
     if (prevCount >= teams.length) return;
 
     runAutoComplete();
-  }, [records, teams.length, runAutoComplete]);
+  }, [records, teams.length, runAutoComplete, isUndoing]);
 
   // 10 minutes after the first tap → finish automatically.
   useEffect(() => {
@@ -256,15 +259,24 @@ export function MeasurementPanel({
       {isMeasuring && (
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-2">
-            <UndoButton disabled={records.length === 0} onUndo={onUndo} />
+            <UndoButton disabled={isUndoing || records.length === 0} onUndo={onUndo} />
             <button
               type="button"
-              onClick={onComplete}
+              onClick={() => {
+                void Promise.resolve(onComplete()).catch(() => {
+                  // The caller displays the save error and retains the taps.
+                });
+              }}
               className="w-full rounded-lg border-2 border-zinc-800 px-3 py-3 text-base font-semibold dark:border-zinc-200"
             >
               計測終了
             </button>
           </div>
+          {isUndoing && (
+            <p role="status" className="text-sm text-zinc-500">
+              取り消しを保存中…
+            </p>
+          )}
           <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
             全チームをタップするか、計測開始から10分経つと自動で終了します
           </p>
