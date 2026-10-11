@@ -11,6 +11,7 @@ import {
   recoverPendingMeasurements,
   withMeasurementLock,
   OUTBOX_DISCARD_EVENT,
+  hasVolatileMeasurements,
 } from "@/lib/measurement/outbox";
 import { MEASURING_HEARTBEAT_MS } from "@/lib/measurement/presence";
 import { supabase } from "@/lib/supabase/client";
@@ -103,6 +104,10 @@ export function useMeasurement({
       deletedIds: [...deletedIdsRef.current],
       finish,
       sessionSaved: sessionSyncedRef.current,
+      hasUnsent:
+        !sessionSyncedRef.current ||
+        recordsRef.current.some((record) => record.syncStatus !== "synced") ||
+        deletedIdsRef.current.size > 0,
     });
     if (!saved)
       setCompletionError(
@@ -288,7 +293,12 @@ export function useMeasurement({
     beat();
     const timer = window.setInterval(beat, MEASURING_HEARTBEAT_MS);
 
-    const onBeforeUnload = () => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (hasVolatileMeasurements()) {
+        event.preventDefault();
+        event.returnValue = "";
+        return;
+      }
       leaveMeasuringSession();
     };
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MeasurementSession, MeasurementRecord } from "@/types/database";
 
 const mocks = vi.hoisted(() => ({
@@ -55,6 +55,8 @@ import {
   recoverPendingMeasurements,
   saveMeasurementDraft,
   setMeasurementActive,
+  removeMeasurementDraft,
+  hasVolatileMeasurements,
 } from "./outbox";
 
 const session: MeasurementSession = {
@@ -96,6 +98,64 @@ describe("durable measurement recovery", () => {
     mocks.failure = "";
     mocks.blocked = false;
     mocks.missing = false;
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    removeMeasurementDraft(session.id);
+  });
+  it("recovers the original record when persistent storage is full", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError");
+    });
+    expect(save()).toBe(false);
+    expect(hasVolatileMeasurements()).toBe(true);
+    expect(pendingMeasurementDrafts()[0].records).toEqual([record]);
+    expect(await recoverPendingMeasurements()).toEqual({
+      pending: 0,
+      failed: false,
+    });
+    expect(
+      mocks.calls.find((call) => call.table === "measurement_records")?.value,
+    ).toEqual([record]);
+    expect(hasVolatileMeasurements()).toBe(false);
+  });
+  it("recovers from RAM when even reading browser storage is denied", async () => {
+    vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new DOMException("denied", "SecurityError");
+    });
+    expect(save()).toBe(false);
+    expect(pendingMeasurementDrafts()[0].records).toEqual([record]);
+    expect((await recoverPendingMeasurements()).pending).toBe(0);
+  });
+  it("does not replay an older disk snapshot over a newer RAM record", async () => {
+    save();
+    const storage = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("full");
+      });
+    const newer = {
+      ...record,
+      id: "record-2",
+      measured_at_ms: record.measured_at_ms + 1000,
+    };
+    saveMeasurementDraft({
+      session,
+      deviceId: "device-1",
+      records: [newer],
+      deletedIds: [record.id],
+      finish: true,
+      sessionSaved: false,
+    });
+    storage.mockRestore();
+    await recoverPendingMeasurements();
+    expect(
+      mocks.calls.find(
+        (call) =>
+          call.table === "measurement_records" && call.kind === "upsert",
+      )?.value,
+    ).toEqual([newer]);
+    expect(localStorage.length).toBe(0);
   });
   it("replays the original record ID and timestamp before completing", async () => {
     expect(save()).toBe(true);
