@@ -35,13 +35,12 @@ type MeasurementPanelProps = {
 
 function useLiveGapFromReference(
   referenceTimestamp: number | null,
-  active: boolean
+  active: boolean,
 ): string | null {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
     if (!active || referenceTimestamp == null) return;
-    setNowMs(Date.now());
     const timer = window.setInterval(() => {
       setNowMs(Date.now());
     }, 100);
@@ -51,7 +50,9 @@ function useLiveGapFromReference(
   }, [active, referenceTimestamp]);
 
   if (!active || referenceTimestamp == null) return null;
-  return formatGap(calculateGap(nowMs, referenceTimestamp));
+  return formatGap(
+    calculateGap(Math.max(nowMs, referenceTimestamp), referenceTimestamp),
+  );
 }
 
 export function MeasurementPanel({
@@ -70,9 +71,7 @@ export function MeasurementPanel({
   onRetrySync,
 }: MeasurementPanelProps) {
   const teamMap = Object.fromEntries(teams.map((t) => [t.id, t]));
-  const recordByTeamId = Object.fromEntries(
-    records.map((r) => [r.team_id, r])
-  );
+  const recordByTeamId = Object.fromEntries(records.map((r) => [r.team_id, r]));
   const locationSectionRef = useRef<HTMLDivElement>(null);
   const [needsLocationHint, setNeedsLocationHint] = useState(false);
   const [locationPulse, setLocationPulse] = useState(0);
@@ -85,29 +84,26 @@ export function MeasurementPanel({
     null;
   const referenceTimestamp = referenceRecord?.measured_at_ms ?? null;
   const referenceName = referenceRecord
-    ? teamMap[referenceRecord.team_id]?.name ?? "基準"
+    ? (teamMap[referenceRecord.team_id]?.name ?? "基準")
     : null;
 
   // Freeze button order for the whole in-progress measurement so taps never
   // reshuffle cards. After complete, the next prep screen uses this session
   // as previousRecords and picks up the new pass order.
   const prepOrder = orderTeamsByPreviousMeasurement(teams, previousRecords);
-  const orderSnapshotRef = useRef<Team[] | null>(null);
-  if (records.length === 0) {
-    orderSnapshotRef.current = null;
-  } else if (orderSnapshotRef.current == null) {
-    orderSnapshotRef.current = prepOrder;
-  }
-  const orderedTeams = orderSnapshotRef.current ?? prepOrder;
+  const [orderSnapshot, setOrderSnapshot] = useState<Team[] | null>(null);
+  if (records.length === 0 && orderSnapshot !== null) setOrderSnapshot(null);
+  if (records.length > 0 && orderSnapshot === null) setOrderSnapshot(prepOrder);
+  const orderedTeams = (orderSnapshot ?? prepOrder).map(
+    (team) => teamMap[team.id] ?? team,
+  );
 
   const isMeasuring = records.length > 0;
   const isPrep = records.length === 0;
   const hasLocation = locationMemo.trim().length > 0;
   const locationRequired = isPrep && !hasLocation;
 
-  useEffect(() => {
-    if (hasLocation) setNeedsLocationHint(false);
-  }, [hasLocation]);
+  if (hasLocation && needsLocationHint) setNeedsLocationHint(false);
 
   // Reset auto-complete lock when a new measurement starts (or is cleared).
   useEffect(() => {
@@ -121,8 +117,8 @@ export function MeasurementPanel({
     if (autoCompleteLockRef.current) return;
     autoCompleteLockRef.current = true;
     void Promise.resolve(onComplete()).catch(() => {
-      // Allow timeout / all-teams paths to retry after a failed complete.
-      autoCompleteLockRef.current = false;
+      // Keep the automatic attempt locked. The caller retains the records
+      // and shows a manual retry, rather than retrying an expired timer forever.
     });
   }, [onComplete]);
 
@@ -179,7 +175,7 @@ export function MeasurementPanel({
 
   const liveGapLabel = useLiveGapFromReference(
     referenceTimestamp,
-    isMeasuring && records.length < teams.length
+    isMeasuring && records.length < teams.length,
   );
 
   const errorRecords = records.filter((r) => r.syncStatus === "error");
@@ -259,7 +255,10 @@ export function MeasurementPanel({
       {isMeasuring && (
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-2">
-            <UndoButton disabled={isUndoing || records.length === 0} onUndo={onUndo} />
+            <UndoButton
+              disabled={isUndoing || records.length === 0}
+              onUndo={onUndo}
+            />
             <button
               type="button"
               onClick={() => {
@@ -324,7 +323,7 @@ export function MeasurementPanel({
             const gapLabel =
               measured && referenceTimestamp != null
                 ? formatGap(
-                    calculateGap(record.measured_at_ms, referenceTimestamp)
+                    calculateGap(record.measured_at_ms, referenceTimestamp),
                   )
                 : null;
 

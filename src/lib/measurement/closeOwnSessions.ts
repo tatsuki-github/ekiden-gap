@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
+import { isActivelyMeasuring } from "./presence";
 
 type CloseOptions = {
   /** Only close sessions created strictly before this ISO timestamp. */
@@ -11,7 +12,7 @@ type CloseOptions = {
 export async function closeObserverMeasuringSessions(
   raceId: string,
   observerId: string,
-  options: CloseOptions = {}
+  options: CloseOptions = {},
 ): Promise<void> {
   let query = supabase
     .from("measurement_sessions")
@@ -30,29 +31,13 @@ export async function closeObserverMeasuringSessions(
 
   const targets = sessions.filter(
     (session) =>
-      !options.exceptSessionId || session.id !== options.exceptSessionId
+      (!options.exceptSessionId || session.id !== options.exceptSessionId) &&
+      !isActivelyMeasuring({ ...session, status: "measuring" }),
   );
 
   await Promise.all(
     targets.map(async (session) => {
-      const { count, error: countError } = await supabase
-        .from("measurement_records")
-        .select("id", { count: "exact", head: true })
-        .eq("session_id", session.id);
-
-      if (countError) return;
-
-      if (!count || count === 0) {
-        await supabase
-          .from("measurement_sessions")
-          .delete()
-          .eq("id", session.id)
-          .eq("status", "measuring");
-        return;
-      }
-
-      const completedAt =
-        session.last_seen_at || new Date().toISOString();
+      const completedAt = session.last_seen_at || new Date().toISOString();
       await supabase
         .from("measurement_sessions")
         .update({
@@ -61,7 +46,8 @@ export async function closeObserverMeasuringSessions(
           last_seen_at: completedAt,
         })
         .eq("id", session.id)
-        .eq("status", "measuring");
-    })
+        .eq("status", "measuring")
+        .eq("last_seen_at", session.last_seen_at);
+    }),
   );
 }

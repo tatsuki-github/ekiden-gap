@@ -15,25 +15,41 @@ const baseURL =
 const test = base.extend<{
   audit: { raceId: string; teamIds: string[]; deviceId: string };
 }>({
-  audit: async ({ page }, runFixture, testInfo) => {
+  audit: async ({ page, browserName }, runFixture, testInfo) => {
     const deviceId = randomUUID();
     const race = await createRaceViaApi({
       name: `[e2e-audit] ${testInfo.project.name} ${Date.now()}`,
       teams: ["監査A", "監査B", "監査C"],
     });
     const devices = new Set<string>([deviceId]);
-    await page
-      .context()
-      .addCookies([
-        {
-          name: "ekiden_device_id",
-          value: deviceId,
-          domain: new URL(baseURL).hostname,
-          path: "/",
-        },
-      ]);
-    const errors: string[] = [];
-    const onPageError = (error: Error) => errors.push(error.message);
+    await page.context().addCookies([
+      {
+        name: "ekiden_device_id",
+        value: deviceId,
+        domain: new URL(baseURL).hostname,
+        path: "/",
+      },
+    ]);
+    const errors: Array<{ message: string; at: number }> = [];
+    const canceled: Array<{ url: string; at: number }> = [];
+    const navigations: number[] = [];
+    const started: Array<{ url: string; at: number }> = [];
+    const onPageError = (error: Error) =>
+      errors.push({ message: error.message, at: Date.now() });
+    const onFailed = (request: import("@playwright/test").Request) =>
+      canceled.push({
+        url: request.url().replace(/^https?:\/\//, "/"),
+        at: Date.now(),
+      });
+    const onRequest = (request: import("@playwright/test").Request) => {
+      started.push({
+        url: request.url().replace(/^https?:\/\//, "/"),
+        at: Date.now(),
+      });
+      if (request.isNavigationRequest()) navigations.push(Date.now());
+    };
+    page.on("requestfailed", onFailed);
+    page.on("request", onRequest);
     page.on("pageerror", onPageError);
     try {
       await runFixture({ ...race, deviceId });
@@ -41,6 +57,8 @@ const test = base.extend<{
       // Cleanup navigation can cancel WebKit prefetches. Assert errors from
       // the tested user flow, rather than from fixture teardown.
       page.off("pageerror", onPageError);
+      page.off("requestfailed", onFailed);
+      page.off("request", onRequest);
       try {
         await testInfo.attach("failure-page", {
           body: await page.screenshot({
@@ -77,7 +95,33 @@ const test = base.extend<{
         .eq("id", race.raceId);
       expect(error).toBeNull();
       expect(data).toEqual([]);
-      expect(errors).toEqual([]);
+      // WebKit emits native access-control page errors for requests canceled by
+      // navigation/offline emulation, even when fetch rejection is handled.
+      // Exclude only messages matched to a started/failed request at a navigation boundary
+      // (or this test's explicit outage); retain all unrelated JS/CORS errors.
+      const unexpected = errors.filter((error) => {
+        if (
+          browserName !== "webkit" ||
+          !error.message.endsWith("due to access control checks.")
+        )
+          return true;
+        const request = [...canceled, ...started].find(
+          (request) =>
+            error.message.includes(request.url) &&
+            Math.abs(error.at - request.at) < 5000,
+        );
+        const boundary =
+          navigations.some((at) => Math.abs(error.at - at) < 1500) ||
+          testInfo.annotations.some(
+            (a) => a.type === "intentional-network-outage",
+          );
+        return !request || !boundary;
+      });
+      await testInfo.attach("canceled-network-requests", {
+        body: JSON.stringify({ canceled, navigations, started }),
+        contentType: "application/json",
+      });
+      expect(unexpected).toEqual([]);
     }
   },
 });
@@ -236,6 +280,11 @@ test("failed first tap can be retried after reconnect", async ({
   audit,
 }) => {
   await join(page, audit.raceId);
+  await page.waitForLoadState("networkidle");
+  test.info().annotations.push({
+    type: "intentional-network-outage",
+    description: "Offline first tap and recovery",
+  });
   await page.context().setOffline(true);
   await page.getByRole("button", { name: "監査A", exact: true }).click();
   await expect(

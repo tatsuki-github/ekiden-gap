@@ -2,6 +2,8 @@ import { supabase } from "@/lib/supabase/client";
 import type { BlockedDevice } from "@/types/database";
 import { getOrCreateDeviceId } from "./id";
 
+export class ParticipationBlockedError extends Error {}
+
 export async function isDeviceBlocked(deviceId: string): Promise<boolean> {
   const { data, error } = await supabase
     .from("blocked_devices")
@@ -9,7 +11,7 @@ export async function isDeviceBlocked(deviceId: string): Promise<boolean> {
     .eq("device_id", deviceId)
     .maybeSingle();
 
-  if (error) return false;
+  if (error) throw error;
   return Boolean(data);
 }
 
@@ -24,7 +26,7 @@ export async function isObserverBlocked(observerId: string): Promise<boolean> {
     .eq("observer_id", observerId)
     .maybeSingle();
 
-  if (error) return false;
+  if (error) throw error;
   return Boolean(data);
 }
 
@@ -32,7 +34,7 @@ export async function isObserverBlocked(observerId: string): Promise<boolean> {
 export async function blockUserForObserver(
   observerId: string,
   displayName: string,
-  blockedBy: string
+  blockedBy: string,
 ): Promise<void> {
   const trimmedName = displayName.trim();
   const trimmedBy = blockedBy.trim();
@@ -47,21 +49,21 @@ export async function blockUserForObserver(
 
   const deviceIds = [
     ...new Set(
-      (bindings ?? [])
-        .map((row) => row.device_id as string)
-        .filter(Boolean)
+      (bindings ?? []).map((row) => row.device_id as string).filter(Boolean),
     ),
   ];
 
   if (deviceIds.length > 0) {
-    const { error: devicesError } = await supabase.from("blocked_devices").upsert(
-      deviceIds.map((device_id) => ({
-        device_id,
-        display_name: trimmedName || null,
-        blocked_by: trimmedBy,
-      })),
-      { onConflict: "device_id" }
-    );
+    const { error: devicesError } = await supabase
+      .from("blocked_devices")
+      .upsert(
+        deviceIds.map((device_id) => ({
+          device_id,
+          display_name: trimmedName || null,
+          blocked_by: trimmedBy,
+        })),
+        { onConflict: "device_id" },
+      );
     if (devicesError) throw devicesError;
   }
 
@@ -73,7 +75,7 @@ export async function blockUserForObserver(
         display_name: trimmedName || null,
         blocked_by: trimmedBy,
       },
-      { onConflict: "observer_id" }
+      { onConflict: "observer_id" },
     );
   if (observerError) throw observerError;
 }
@@ -89,9 +91,7 @@ export async function unblockDevice(deviceId: string): Promise<void> {
 
   const observerIds = [
     ...new Set(
-      (bindings ?? [])
-        .map((row) => row.observer_id as string)
-        .filter(Boolean)
+      (bindings ?? []).map((row) => row.observer_id as string).filter(Boolean),
     ),
   ];
 

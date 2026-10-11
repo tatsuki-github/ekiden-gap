@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { useModalFocus } from "@/hooks/useModalFocus";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PresetChips } from "@/components/measurement/PresetChips";
 import { isAdminName } from "@/lib/admin";
@@ -11,6 +12,10 @@ import {
 } from "@/lib/device/block";
 import { calculateGap, formatGapInteger } from "@/lib/measurement/gap";
 import { isActivelyMeasuring } from "@/lib/measurement/presence";
+import {
+  discardMeasurementDraft,
+  withMeasurementLock,
+} from "@/lib/measurement/outbox";
 import { formatRelativeTimePast } from "@/lib/measurement/relativeTime";
 import { supabase } from "@/lib/supabase/client";
 import type {
@@ -39,7 +44,7 @@ type MeasurementHistoryProps = {
   onUserRenamed: (name: string) => Promise<void>;
   onSessionUpdated: (
     sessionId: string,
-    patch: { location_memo: string | null; comment: string | null }
+    patch: { location_memo: string | null; comment: string | null },
   ) => void;
   onSessionDeleted: (sessionId: string) => void;
 };
@@ -66,7 +71,9 @@ export function MeasurementHistory({
   const teamMap = Object.fromEntries(teams.map((t) => [t.id, t]));
   const editTitleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const editDialogRef = useRef<HTMLDivElement>(null);
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
+  useModalFocus(editingSessionId !== null, editDialogRef, closeRef);
   const [editName, setEditName] = useState("");
   const [editMemo, setEditMemo] = useState("");
   const [editComment, setEditComment] = useState("");
@@ -84,7 +91,7 @@ export function MeasurementHistory({
     Awaited<ReturnType<typeof listBlockedDevices>>
   >([]);
   const [unblockingDeviceId, setUnblockingDeviceId] = useState<string | null>(
-    null
+    null,
   );
   const [highlightedSessionId, setHighlightedSessionId] = useState<
     string | null
@@ -99,9 +106,9 @@ export function MeasurementHistory({
   const editingSession =
     editingSessionId == null
       ? null
-      : displaySessions.find((s) => s.id === editingSessionId) ?? null;
+      : (displaySessions.find((s) => s.id === editingSessionId) ?? null);
   const editingObserver = editingSession
-    ? observersById[editingSession.observer_id] ?? null
+    ? (observersById[editingSession.observer_id] ?? null)
     : null;
   const editTitle = "編集";
 
@@ -116,12 +123,12 @@ export function MeasurementHistory({
     const sessionId = focusSessionId;
     scrolledToSessionRef.current = sessionId;
     el.scrollIntoView({ behavior: "smooth", block: "center" });
-    setHighlightedSessionId(sessionId);
+    queueMicrotask(() => setHighlightedSessionId(sessionId));
     onFocusHandled?.();
 
     window.setTimeout(() => {
       setHighlightedSessionId((current) =>
-        current === sessionId ? null : current
+        current === sessionId ? null : current,
       );
     }, 2500);
   }, [focusSessionId, displaySessions, onFocusHandled]);
@@ -209,13 +216,12 @@ export function MeasurementHistory({
   const isAdmin = isAdminName(currentObserverName);
 
   useEffect(() => {
-    if (!isAdmin) {
-      setBlockedDevices([]);
-      return;
-    }
-    void listBlockedDevices().then(setBlockedDevices).catch(() => {
-      setBlockedDevices([]);
-    });
+    if (!isAdmin) return;
+    void listBlockedDevices()
+      .then(setBlockedDevices)
+      .catch(() => {
+        setBlockedDevices([]);
+      });
   }, [isAdmin, pendingBlockSession, unblockingDeviceId]);
 
   const canDeleteSession = (session: MeasurementSession) => {
@@ -252,7 +258,11 @@ export function MeasurementHistory({
         query = query.eq("observer_id", currentObserverId);
       }
 
-      const { error } = await query;
+      const { error } = await withMeasurementLock(session.id, async () => {
+        const result = await query;
+        if (!result.error) discardMeasurementDraft(session.id);
+        return result;
+      });
       if (error) {
         setDeletingId(null);
         setDeleteError("削除に失敗しました");
@@ -267,7 +277,7 @@ export function MeasurementHistory({
 
   const pendingDeleteObserver =
     pendingDeleteSession != null
-      ? observersById[pendingDeleteSession.observer_id] ?? null
+      ? (observersById[pendingDeleteSession.observer_id] ?? null)
       : null;
   const pendingDeleteIsOwn =
     pendingDeleteSession != null &&
@@ -275,7 +285,7 @@ export function MeasurementHistory({
 
   const canBlockUser = (
     session: MeasurementSession,
-    observer: Observer | undefined
+    observer: Observer | undefined,
   ) => {
     if (!isAdmin || !observer) return false;
     if (isActivelyMeasuring(session)) return false;
@@ -286,7 +296,7 @@ export function MeasurementHistory({
 
   const requestBlockUser = (
     session: MeasurementSession,
-    observer: Observer | undefined
+    observer: Observer | undefined,
   ) => {
     if (!canBlockUser(session, observer)) return;
     setBlockError(null);
@@ -305,7 +315,7 @@ export function MeasurementHistory({
       await blockUserForObserver(
         session.observer_id,
         observer?.name ?? "",
-        currentObserverName
+        currentObserverName,
       );
       setPendingBlockSession(null);
     } catch {
@@ -317,11 +327,11 @@ export function MeasurementHistory({
 
   const pendingBlockObserver =
     pendingBlockSession != null
-      ? observersById[pendingBlockSession.observer_id] ?? null
+      ? (observersById[pendingBlockSession.observer_id] ?? null)
       : null;
 
   const hasPracticeSessions = displaySessions.some((session) =>
-    localOnlySessionIds?.has(session.id)
+    localOnlySessionIds?.has(session.id),
   );
 
   return (
@@ -362,7 +372,7 @@ export function MeasurementHistory({
       )}
       {displaySessions.map((session) => {
         const records = [...(recordsBySession[session.id] ?? [])].sort(
-          (a, b) => a.measured_at_ms - b.measured_at_ms
+          (a, b) => a.measured_at_ms - b.measured_at_ms,
         );
         if (records.length === 0) return null;
 
@@ -439,7 +449,7 @@ export function MeasurementHistory({
               {records.map((record) => {
                 const gap = calculateGap(
                   record.measured_at_ms,
-                  referenceTimestamp
+                  referenceTimestamp,
                 );
                 return (
                   <li
@@ -457,8 +467,7 @@ export function MeasurementHistory({
               })}
             </ul>
 
-            {(canDeleteSession(session) ||
-              canBlockUser(session, observer)) && (
+            {(canDeleteSession(session) || canBlockUser(session, observer)) && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 {canDeleteSession(session) && (
                   <button
@@ -511,9 +520,7 @@ export function MeasurementHistory({
                   }}
                   className="shrink-0 text-xs font-medium text-zinc-600 underline dark:text-zinc-300"
                 >
-                  {unblockingDeviceId === row.device_id
-                    ? "解除中…"
-                    : "解除"}
+                  {unblockingDeviceId === row.device_id ? "解除中…" : "解除"}
                 </button>
               </li>
             ))}
@@ -533,8 +540,7 @@ export function MeasurementHistory({
         }
         confirmLabel="削除する"
         confirming={
-          pendingDeleteSession != null &&
-          deletingId === pendingDeleteSession.id
+          pendingDeleteSession != null && deletingId === pendingDeleteSession.id
         }
         onConfirm={() => void confirmDeleteSession()}
         onCancel={() => {
@@ -554,8 +560,7 @@ export function MeasurementHistory({
         }
         confirmLabel="利用停止にする"
         confirming={
-          pendingBlockSession != null &&
-          blockingId === pendingBlockSession.id
+          pendingBlockSession != null && blockingId === pendingBlockSession.id
         }
         onConfirm={() => void confirmBlockUser()}
         onCancel={() => {
@@ -574,6 +579,8 @@ export function MeasurementHistory({
           }}
         >
           <div
+            ref={editDialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-labelledby={editTitleId}
@@ -654,9 +661,7 @@ export function MeasurementHistory({
                 />
               </div>
 
-              {editError && (
-                <p className="text-sm text-red-600">{editError}</p>
-              )}
+              {editError && <p className="text-sm text-red-600">{editError}</p>}
 
               <div className="flex gap-2">
                 <button

@@ -16,10 +16,7 @@ import {
   validateParticipationPeriod,
   type ParticipationPeriodField,
 } from "@/lib/race/participationPeriod";
-import {
-  normalizePresetRows,
-  presetIdsToDelete,
-} from "@/lib/race/syncPresets";
+import { normalizePresetRows, presetIdsToDelete } from "@/lib/race/syncPresets";
 import { teamCardBackgroundStyle } from "@/lib/teams/colors";
 import { supabase } from "@/lib/supabase/client";
 import type { Race, RaceCategory, RacePreset, Team } from "@/types/database";
@@ -45,6 +42,9 @@ type EditRaceFormProps = {
 export function EditRaceForm({ raceId }: EditRaceFormProps) {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const savedTeamIdsRef = useRef(new Set<string>());
   const [notFound, setNotFound] = useState(false);
   const [name, setName] = useState("");
   const [category, setCategory] = useState<RaceCategory | "">("");
@@ -57,8 +57,20 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
   /** Value at focus time — cancel often restores this without a real edit. */
   const periodFocusBaselineRef = useRef({ starts: "", ends: "" });
   const [teams, setTeams] = useState<EditTeamRow[]>([
-    { key: crypto.randomUUID(), id: null, name: "", color: null, accentColor: null },
-    { key: crypto.randomUUID(), id: null, name: "", color: null, accentColor: null },
+    {
+      key: crypto.randomUUID(),
+      id: null,
+      name: "",
+      color: null,
+      accentColor: null,
+    },
+    {
+      key: crypto.randomUUID(),
+      id: null,
+      name: "",
+      color: null,
+      accentColor: null,
+    },
   ]);
   const [locations, setLocations] = useState<EditPresetRow[]>([
     { key: crypto.randomUUID(), id: null, label: "" },
@@ -84,23 +96,29 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
 
     async function load() {
       setLoading(true);
-      const { data: raceData, error: raceError } = await supabase
-        .from("races")
-        .select("*")
-        .eq("id", raceId)
-        .maybeSingle();
+      setLoadError(null);
+      try {
+        const { data: raceData, error: raceError } = await supabase
+          .from("races")
+          .select("*")
+          .eq("id", raceId)
+          .maybeSingle();
 
-      if (cancelled) return;
+        if (cancelled) return;
 
-      if (raceError || !raceData) {
-        setNotFound(true);
-        setLoading(false);
-        return;
-      }
+        if (raceError) throw raceError;
+        if (!raceData) {
+          setNotFound(true);
+          setLoading(false);
+          return;
+        }
 
-      const race = raceData as Race;
-      const [{ data: teamsData }, { data: presetsData }, profileName] =
-        await Promise.all([
+        const race = raceData as Race;
+        const [
+          { data: teamsData, error: teamsError },
+          { data: presetsData, error: presetsError },
+          profileName,
+        ] = await Promise.all([
           supabase
             .from("teams")
             .select("*")
@@ -113,62 +131,74 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
             .order("display_order", { ascending: true }),
           resolveDeviceProfileName(),
         ]);
-      if (cancelled) return;
+        if (cancelled) return;
 
-      setIsAdmin(isAdminName(profileName));
-      setNotFound(false);
+        if (teamsError) throw teamsError;
+        if (presetsError) throw presetsError;
+        savedTeamIdsRef.current = new Set(
+          (teamsData ?? []).map((row) => row.id as string),
+        );
+        setIsAdmin(isAdminName(profileName));
+        setNotFound(false);
 
-      setName(race.name);
-      setCategory(race.category);
-      const startsLocal = toHourLocalInputValue(race.participation_starts_at);
-      const endsLocal = toHourLocalInputValue(race.participation_ends_at);
-      trustedPeriodRef.current = {
-        rawStarts: startsLocal,
-        rawEnds: endsLocal,
-      };
-      setParticipationStartsAt(startsLocal);
-      setParticipationEndsAt(endsLocal);
-      setPeriodInputKey((key) => key + 1);
-      const loaded = ((teamsData ?? []) as Team[]).map((t) => ({
-        key: t.id,
-        id: t.id,
-        name: t.name,
-        color: t.color ?? null,
-        accentColor: t.accent_color ?? null,
-      }));
-      setTeams(
-        loaded.length >= 2
-          ? loaded
-          : [
-              ...loaded,
-              ...Array.from({ length: 2 - loaded.length }, () => ({
-                key: crypto.randomUUID(),
-                id: null,
-                name: "",
-                color: null,
-                accentColor: null,
-              })),
-            ]
-      );
+        setName(race.name);
+        setCategory(race.category);
+        const startsLocal = toHourLocalInputValue(race.participation_starts_at);
+        const endsLocal = toHourLocalInputValue(race.participation_ends_at);
+        trustedPeriodRef.current = {
+          rawStarts: startsLocal,
+          rawEnds: endsLocal,
+        };
+        setParticipationStartsAt(startsLocal);
+        setParticipationEndsAt(endsLocal);
+        setPeriodInputKey((key) => key + 1);
+        const loaded = ((teamsData ?? []) as Team[]).map((t) => ({
+          key: t.id,
+          id: t.id,
+          name: t.name,
+          color: t.color ?? null,
+          accentColor: t.accent_color ?? null,
+        }));
+        setTeams(
+          loaded.length >= 2
+            ? loaded
+            : [
+                ...loaded,
+                ...Array.from({ length: 2 - loaded.length }, () => ({
+                  key: crypto.randomUUID(),
+                  id: null,
+                  name: "",
+                  color: null,
+                  accentColor: null,
+                })),
+              ],
+        );
 
-      const presets = (presetsData ?? []) as RacePreset[];
-      const loadedLocations = presets
-        .filter((p) => p.kind === "location")
-        .map((p) => ({ key: p.id, id: p.id, label: p.label }));
-      const loadedComments = presets
-        .filter((p) => p.kind === "comment")
-        .map((p) => ({ key: p.id, id: p.id, label: p.label }));
-      setLocations(
-        loadedLocations.length > 0
-          ? loadedLocations
-          : [{ key: crypto.randomUUID(), id: null, label: "" }]
-      );
-      setComments(
-        loadedComments.length > 0
-          ? loadedComments
-          : [{ key: crypto.randomUUID(), id: null, label: "" }]
-      );
-      setLoading(false);
+        const presets = (presetsData ?? []) as RacePreset[];
+        const loadedLocations = presets
+          .filter((p) => p.kind === "location")
+          .map((p) => ({ key: p.id, id: p.id, label: p.label }));
+        const loadedComments = presets
+          .filter((p) => p.kind === "comment")
+          .map((p) => ({ key: p.id, id: p.id, label: p.label }));
+        setLocations(
+          loadedLocations.length > 0
+            ? loadedLocations
+            : [{ key: crypto.randomUUID(), id: null, label: "" }],
+        );
+        setComments(
+          loadedComments.length > 0
+            ? loadedComments
+            : [{ key: crypto.randomUUID(), id: null, label: "" }],
+        );
+      } catch {
+        if (!cancelled)
+          setLoadError(
+            "大会設定の取得に失敗しました。通信を確認して再読み込みしてください。",
+          );
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
     }
 
     void load();
@@ -182,23 +212,21 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
       cancelled = true;
       window.removeEventListener("pageshow", onPageShow);
     };
-  }, [raceId]);
+  }, [raceId, loadAttempt]);
 
   const updateTeamName = (index: number, value: string) => {
     setTeams((prev) =>
-      prev.map((t, i) => (i === index ? { ...t, name: value } : t))
+      prev.map((t, i) => (i === index ? { ...t, name: value } : t)),
     );
   };
 
   const updateTeamColor = (index: number, color: string | null) => {
-    setTeams((prev) =>
-      prev.map((t, i) => (i === index ? { ...t, color } : t))
-    );
+    setTeams((prev) => prev.map((t, i) => (i === index ? { ...t, color } : t)));
   };
 
   const updateTeamAccentColor = (index: number, accentColor: string | null) => {
     setTeams((prev) =>
-      prev.map((t, i) => (i === index ? { ...t, accentColor } : t))
+      prev.map((t, i) => (i === index ? { ...t, accentColor } : t)),
     );
   };
 
@@ -217,7 +245,7 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
 
   const removeTeamRow = (index: number) => {
     setTeams((prev) =>
-      prev.length <= 2 ? prev : prev.filter((_, i) => i !== index)
+      prev.length <= 2 ? prev : prev.filter((_, i) => i !== index),
     );
   };
 
@@ -236,11 +264,11 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
   const updatePresetLabel = (
     kind: "location" | "comment",
     index: number,
-    value: string
+    value: string,
   ) => {
     const setter = kind === "location" ? setLocations : setComments;
     setter((prev) =>
-      prev.map((row, i) => (i === index ? { ...row, label: value } : row))
+      prev.map((row, i) => (i === index ? { ...row, label: value } : row)),
     );
   };
 
@@ -265,7 +293,7 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
   const movePreset = (
     kind: "location" | "comment",
     index: number,
-    direction: -1 | 1
+    direction: -1 | 1,
   ) => {
     const setter = kind === "location" ? setLocations : setComments;
     setter((prev) => {
@@ -281,7 +309,7 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
 
   const syncPresets = async (
     kind: "location" | "comment",
-    rows: EditPresetRow[]
+    rows: EditPresetRow[],
   ): Promise<string | null> => {
     const trimmed = normalizePresetRows(rows);
 
@@ -303,35 +331,20 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
 
     for (let i = 0; i < trimmed.length; i++) {
       const row = trimmed[i];
-      if (row.id) {
-        const { error: updateError } = await supabase
-          .from("race_presets")
-          .update({
-            label: row.label,
-            display_order: i,
-            kind,
-          })
-          .eq("id", row.id);
-        if (updateError) {
-          return kind === "location"
-            ? "地点の更新に失敗しました"
-            : "コメントの更新に失敗しました";
-        }
-      } else {
-        const { error: insertError } = await supabase
-          .from("race_presets")
-          .insert({
-            race_id: raceId,
-            kind,
-            label: row.label,
-            display_order: i,
-          });
-        if (insertError) {
-          return kind === "location"
-            ? "地点の追加に失敗しました"
-            : "コメントの追加に失敗しました";
-        }
-      }
+      const { error: updateError } = await supabase.from("race_presets").upsert(
+        {
+          id: row.id,
+          race_id: raceId,
+          label: row.label,
+          display_order: i,
+          kind,
+        },
+        { onConflict: "id" },
+      );
+      if (updateError)
+        return kind === "location"
+          ? "地点の更新に失敗しました"
+          : "コメントの更新に失敗しました";
     }
 
     const toDelete = presetIdsToDelete(existingIds, trimmed);
@@ -377,7 +390,7 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
       trustedPeriodRef.current,
       field,
       value,
-      periodFocusBaselineRef.current[field]
+      periodFocusBaselineRef.current[field],
     );
     if (!result.accepted) {
       // Picker cancel restored the pre-focus DOM value; keep the chosen time.
@@ -419,18 +432,35 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
         return;
       }
 
+      const teamsToSave = teams.map((row) => ({
+        ...row,
+        id: row.id ?? crypto.randomUUID(),
+      }));
+      const locationsToSave = locations.map((row) => ({
+        ...row,
+        id: row.id ?? crypto.randomUUID(),
+      }));
+      const commentsToSave = comments.map((row) => ({
+        ...row,
+        id: row.id ?? crypto.randomUUID(),
+      }));
+      setTeams(teamsToSave);
+      setLocations(locationsToSave);
+      setComments(commentsToSave);
       const trimmedName = name.trim();
       const blankExistingTeam = teams.find(
-        (t) => Boolean(t.id) && t.name.trim().length === 0
+        (t) =>
+          Boolean(t.id && savedTeamIdsRef.current.has(t.id)) &&
+          t.name.trim().length === 0,
       );
       if (blankExistingTeam) {
         setError(
-          "チーム名を空にできません。不要なチームは削除ボタンで消してください"
+          "チーム名を空にできません。不要なチームは削除ボタンで消してください",
         );
         return;
       }
 
-      const trimmedTeams = teams
+      const trimmedTeams = teamsToSave
         .map((t) => ({
           id: t.id,
           name: t.name.trim(),
@@ -456,10 +486,6 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
         return;
       }
 
-      const originalIds = teams
-        .map((t) => t.id)
-        .filter((id): id is string => Boolean(id));
-
       // Prefer return=representation so we verify the row that was written
       // (avoids a follow-up GET that can race or return a stale view).
       const { data: savedRace, error: raceError } = await supabase
@@ -479,10 +505,10 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
         return;
       }
       const savedStarts = toHourLocalInputValue(
-        (savedRace.participation_starts_at as string | null) ?? null
+        (savedRace.participation_starts_at as string | null) ?? null,
       );
       const savedEnds = toHourLocalInputValue(
-        (savedRace.participation_ends_at as string | null) ?? null
+        (savedRace.participation_ends_at as string | null) ?? null,
       );
       if (
         savedStarts !== toHourLocalInputValue(startsAt) ||
@@ -501,25 +527,20 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
 
       const teamResults = await Promise.all(
         trimmedTeams.map(async (team, i) => {
-          if (team.id) {
-            return supabase
-              .from("teams")
-              .update({
-                name: team.name,
-                display_order: i,
-                color: team.color,
-                accent_color: team.accentColor,
-              })
-              .eq("id", team.id);
-          }
-          return supabase.from("teams").insert({
-            race_id: raceId,
-            name: team.name,
-            display_order: i,
-            color: team.color,
-            accent_color: team.accentColor,
-          });
-        })
+          const result = await supabase.from("teams").upsert(
+            {
+              id: team.id,
+              race_id: raceId,
+              name: team.name,
+              display_order: i,
+              color: team.color,
+              accent_color: team.accentColor,
+            },
+            { onConflict: "id" },
+          );
+          if (!result.error) savedTeamIdsRef.current.add(team.id);
+          return result;
+        }),
       );
       if (teamResults.some((result) => result.error)) {
         setError("チームの更新に失敗しました");
@@ -527,9 +548,11 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
       }
 
       const keptIds = new Set(
-        trimmedTeams.map((t) => t.id).filter((id): id is string => Boolean(id))
+        trimmedTeams.map((t) => t.id).filter((id): id is string => Boolean(id)),
       );
-      const toDelete = originalIds.filter((id) => !keptIds.has(id));
+      const toDelete = [...savedTeamIdsRef.current].filter(
+        (id) => !keptIds.has(id),
+      );
 
       if (toDelete.length > 0) {
         const { error: deleteError } = await supabase
@@ -539,19 +562,21 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
 
         if (deleteError) {
           setError(
-            "一部のチームを削除できませんでした（計測記録がある可能性があります）"
+            "一部のチームを削除できませんでした（計測記録がある可能性があります）",
           );
           return;
         }
       }
 
-      const locationError = await syncPresets("location", locations);
+      for (const id of toDelete) savedTeamIdsRef.current.delete(id);
+
+      const locationError = await syncPresets("location", locationsToSave);
       if (locationError) {
         setError(locationError);
         return;
       }
 
-      const commentError = await syncPresets("comment", comments);
+      const commentError = await syncPresets("comment", commentsToSave);
       if (commentError) {
         setError(commentError);
         return;
@@ -607,6 +632,23 @@ export function EditRaceForm({ raceId }: EditRaceFormProps) {
       </div>
     );
   }
+
+  if (loadError)
+    return (
+      <div className="mx-auto max-w-md space-y-4 px-4 py-8">
+        <HomeLink />
+        <div role="alert" className="space-y-3 text-sm text-red-600">
+          <p>{loadError}</p>
+          <button
+            type="button"
+            className="underline"
+            onClick={() => setLoadAttempt((n) => n + 1)}
+          >
+            再読み込み
+          </button>
+        </div>
+      </div>
+    );
 
   if (notFound) {
     return (
